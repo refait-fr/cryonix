@@ -281,7 +281,9 @@ namespace Cryonix
             byte[] text = Encoding.UTF8.GetBytes(m.Text());
             File.WriteAllBytes(Path.Combine(dir, "manifest.txt"), text);
             File.WriteAllText(Path.Combine(dir, "manifest.sig"), Sign(text, File.ReadAllText(keyFile)));
-            File.WriteAllBytes(last, text);
+            // Le script la copie a cote de la cle une fois la version en ligne : un essai rate ne compte pas.
+            File.WriteAllBytes(Path.Combine(outDir, "derniere.txt"), text);
+            File.WriteAllText(Path.Combine(outDir, "version.txt"), m.Version);
             return dir;
         }
     }

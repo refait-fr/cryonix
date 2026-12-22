@@ -41,28 +41,21 @@ namespace Cryonix
             return target;
         }
 
-        /// PUBLIER-MISE-A-JOUR.cmd : signe la version de ce Cryonix et ouvre la page GitHub pour la poser.
-        static int Publish(string keyFile, string outDir, string notes)
+        /// PUBLIER-MISE-A-JOUR.cmd : signe ce Cryonix et les moteurs du dossier root, sans fenetre.
+        /// Le script envoie ensuite outDir\\v<version> sur GitHub.
+        static int Sign(string keyFile, string outDir, string root, string notes)
         {
+            string trouble = Path.Combine(outDir, "erreur.txt");
             try
             {
-                string self = Application.ExecutablePath, root = Path.GetDirectoryName(self);
-                if (!File.Exists(keyFile)) throw new FileNotFoundException(T.S("Clé introuvable : ", "Key not found: ") + keyFile);
-                string dir = Updater.Publish(root, self, keyFile, outDir, notes);
-                var names = new List<string>();
-                foreach (string f in Directory.GetFiles(dir)) names.Add(Path.GetFileName(f));
-                string url = "https://github.com/" + Updater.Repo + "/releases/new?tag=v" + Engine.Version + "&title=" + Uri.EscapeDataString("Cryonix " + Engine.Version)
-                    + (notes.Length > 0 ? "&body=" + Uri.EscapeDataString(notes) : "");
-                Process.Start("explorer.exe", "\"" + dir + "\"");
-                Process.Start(url);
-                MessageBox.Show(T.S("Version " + Engine.Version + " prête et signée.\n\nSur la page GitHub qui s'ouvre :\n1. Glisse ces fichiers dans la zone du bas : " + string.Join(", ", names.ToArray()) + "\n2. Laisse « Set as the latest release » coché.\n3. Clique sur « Publish release ».\n\nTon pote verra la mise à jour au prochain démarrage de Cryonix.",
-                    "Version " + Engine.Version + " ready and signed.\n\nOn the GitHub page that opens:\n1. Drop these files in the bottom area: " + string.Join(", ", names.ToArray()) + "\n2. Keep \"Set as the latest release\" checked.\n3. Click \"Publish release\"."),
-                    "Cryonix", MessageBoxButtons.OK, MessageBoxIcon.Information);
+                Directory.CreateDirectory(outDir);
+                if (File.Exists(trouble)) File.Delete(trouble);
+                Updater.Publish(root, Application.ExecutablePath, keyFile, outDir, notes);
                 return 0;
             }
             catch (Exception x)
             {
-                MessageBox.Show(T.S("Publication impossible : ", "Could not publish: ") + x.Message, "Cryonix", MessageBoxButtons.OK, MessageBoxIcon.Warning);
+                try { File.WriteAllText(trouble, x.Message); } catch (Exception) { }
                 return 1;
             }
         }
@@ -83,7 +76,7 @@ namespace Cryonix
                 try { return SelfTest.Run(); }
                 catch (Exception x) { Console.WriteLine(x); return 99; }
             }
-            if (args.Length >= 3 && args[0] == "--publier") return Publish(args[1], args[2], args.Length > 3 ? args[3] : "");
+            if (args.Length >= 4 && args[0] == "--signer") return Sign(args[1], args[2], args[3], args.Length > 4 ? args[4] : "");
             bool afterUpdate = args.Length > 0 && args[0] == "--apres-maj";
             try
             {
@@ -349,7 +342,7 @@ namespace Cryonix
 
     sealed class Engine
     {
-        public const string Version = "2.6.0";
+        public const string Version = "2.6.1";
         public const string GameExe = "game_scarlett_master.exe";
         const string Title = "7952987A";
 
@@ -2475,6 +2468,7 @@ namespace Cryonix
                     Is(u.Undo() == null && File.ReadAllText(poSelf) == "cryonix 2.5.0" && File.ReadAllText(Path.Combine(pote2, "vodka-081.exe")) == "moteur ancien", "revient a la version d'avant");
                     var after = new Updater(pote2, poSelf); after.Mine = "2.5.0";
                     Is(after.CanUndo && File.ReadAllText(Path.Combine(pote2, "maj", "avant", "Cryonix.exe")) == "cryonix 2.6.0", "et peut revenir a la nouvelle");
+                    File.Copy(Path.Combine(pubDir, "derniere.txt"), Path.Combine(keyDir, "derniere.txt"), true);
                     // deuxieme version : seul Cryonix change, le moteur n'est pas renvoye
                     File.WriteAllText(riSelf, "cryonix 2.6.1");
                     string pub2 = Updater.Publish(rida, riSelf, keyFile, pubDir, "", "2.6.1");
