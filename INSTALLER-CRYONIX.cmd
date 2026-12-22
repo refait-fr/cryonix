@@ -104,9 +104,9 @@ try {
     if (-not $bon) { throw "La signature de Cryonix est fausse. Arrêt par sécurité. Préviens Rida." }
     $lignes = [IO.File]::ReadAllText($mt) -split "`n"
     $version = ($lignes | Where-Object { $_ -match '^version \d+\.\d+\.\d+$' } | Select-Object -First 1).Substring(8).Trim()
-    $permis = 'Cryonix.exe', 'vodka-081.exe', 'vodka-stable.exe'
+    $permis = 'Cryonix.exe', 'vodka-081.exe', 'vodka-stable.exe', 'vodka-090.exe'
     foreach ($l in $lignes) {
-        if ($l -notmatch '^file (\S+) ([0-9a-f]{64}) (\d+)(?: (\d+\.\d+\.\d+))?\s*$') { continue }
+        if ($l -notmatch '^(?:file|plus) (\S+) ([0-9a-f]{64}) (\d+)(?: (\d+\.\d+\.\d+))?\s*$') { continue }
         $nom = $Matches[1]; $empreinte = $Matches[2]; $de = if ($Matches[4]) { $Matches[4] } else { $version }
         if ($permis -notcontains $nom) { throw "Fichier inattendu : $nom" }
         $cible = Join-Path $dest $nom

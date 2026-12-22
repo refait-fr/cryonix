@@ -563,7 +563,7 @@ namespace Cryonix
             if (updater.Found != null)
             {
                 Manifest m = updater.Found;
-                Write(g, "Cryonix " + m.Version + T.S(" est disponible.", " is available."), 17, true, Ink.Ember, Near, y);
+                Write(g, m.Version == updater.Mine ? T.S("Le moteur 0.9.0 est disponible.", "Engine 0.9.0 is available.") : "Cryonix " + m.Version + T.S(" est disponible.", " is available."), 17, true, Ink.Ember, Near, y);
                 float line = y + 25;
                 if (m.Notes.Length > 0) { Write(g, Cut(g, m.Notes, Ink.Font(15, false), 460), 15, false, Ink.Muted, Near, line); line += 22; }
                 Write(g, m.Shaders ? T.S("Le moteur change : les shaders seront refaits, c'est long.", "The engine changes: shaders will be rebuilt, it takes a while.")
@@ -790,7 +790,7 @@ namespace Cryonix
             Write(g, T.S("Coupures par heure", "Stutters per hour"), 18, true, Ink.Text, In, 150);
             float key = Out - 250;
             Dot(g, Ink.Ice, key, 152); key = Write(g, T.S("moteur 0.7.5", "engine 0.7.5"), 15, false, Ink.Muted, key + 14, 151) + 20;
-            Dot(g, Ink.Ember, key, 152); Write(g, T.S("moteur 0.8.1", "engine 0.8.1"), 15, false, Ink.Muted, key + 14, 151);
+            Dot(g, Ink.Ember, key, 152); Write(g, T.S("moteur 0.8.1 ou 0.9.0", "engine 0.8.1 or 0.9.0"), 15, false, Ink.Muted, key + 14, 151);
             double most = 100;
             for (int i = from; i < real.Count; i++) most = Math.Max(most, Math.Min(600, real[i].CutsPerHour));
             Line(g, In, floor, Out, 70);
@@ -798,7 +798,7 @@ namespace Cryonix
             {
                 double v = real[i].CutsPerHour;
                 float high = Math.Max(3, (float)((floor - top - 18) * Math.Min(most, v) / most)) * Math.Max(.02f, Grow(i - from, real.Count - from)), w = Math.Min(44, step - 14);
-                Color c = real[i].Motor == "0.8.1" ? Ink.Ember : Ink.Ice;
+                Color c = real[i].Motor == "0.8.1" || real[i].Motor == "0.9.0" ? Ink.Ember : Ink.Ice;
                 using (var b = new LinearGradientBrush(new RectangleF(x - 1, floor - high - 1, w + 2, high + 2), c, Color.FromArgb(60, c), 90f)) g.FillRectangle(b, x, floor - high, w, high);
                 Centre(g, Whole(v), Ink.Font(14, i == real.Count - 1), i == real.Count - 1 ? Ink.Text : Ink.Muted, new RectangleF(x - 10, floor - high - 18, w + 20, 15));
             }
@@ -821,7 +821,7 @@ namespace Cryonix
                 Write(g, char.ToUpper(date[0], CultureInfo.CurrentCulture) + date.Substring(1), 16, true, Ink.Text, col[0], y + 10);
                 Write(g, Span(s.Seconds), 16, false, Ink.Text, col[1], y + 10);
                 Write(g, Engine.Find(s.Profile).Name, 16, false, Ink.Text, col[2], y + 10);
-                Write(g, s.Motor.Length == 0 ? "-" : s.Motor, 16, false, s.Motor == "0.8.1" ? Ink.Ember : Ink.Text, col[3], y + 10);
+                Write(g, s.Motor.Length == 0 ? "-" : s.Motor, 16, false, s.Motor == "0.8.1" || s.Motor == "0.9.0" ? Ink.Ember : Ink.Text, col[3], y + 10);
                 Write(g, Whole(s.Fps), 16, true, Ink.Text, col[4], y + 10);
                 // La barre va jusqu'a 30 FPS ; le trait marque les pires moments.
                 float bar = 130, bx = col[4] + 32;
@@ -856,17 +856,19 @@ namespace Cryonix
                 y = Switch(g, "fg", y, engine.FrameGen, T.S("Images ×2", "Frames ×2"), T.S("Deux fois plus fluide à l'œil, avec de légers défauts en mouvement.", "Looks twice as smooth, with slight artifacts in motion."), delegate { engine.FrameGen = !engine.FrameGen; });
                 y = Switch(g, "auto", y, engine.AutoDetail, T.S("Détails automatiques", "Automatic detail"), T.S("Baisse le décor lointain quand les FPS chutent.", "Lowers distant scenery when FPS drop."), delegate { engine.AutoDetail = !engine.AutoDetail; });
                 y = Switch(g, "fps", y, engine.ShowFps, T.S("Compteur de FPS dans le jeu", "FPS counter in game"), T.S("F9 en jeu : petit, complet, puis masqué.", "F9 in game: small, full, then hidden."), delegate { engine.ShowFps = !engine.ShowFps; });
+                if (engine.In90) y = Switch(g, "aniso", y, engine.Aniso, T.S("Routes nettes (filtrage 16x)", "Sharp roads (16x filtering)"), T.S("Routes et sols nets de loin. Change au prochain lancement et refait quelques shaders.", "Roads and floors stay sharp far away. Applies at next launch and rebuilds a few shaders."), delegate { engine.Aniso = !engine.Aniso; });
                 if (engine.CanInt8) y = Switch(g, "int8", y, engine.Int8, T.S("DLSS accéléré (INT8)", "Accelerated DLSS (INT8)"), T.S("Non officiel, pour RTX 20/30 : DLSS plus rapide et images ×2 de DLSS. Refait les shaders. S'il plante, coupe-le.", "Unofficial, for RTX 20/30: faster DLSS and DLSS frames ×2. Rebuilds shaders. If it crashes, turn it off."), delegate { engine.Int8 = !engine.Int8; });
                 if (engine.CanClearAir) y = Switch(g, "air", y, engine.ClearAir, T.S("Enlever la fumée", "Remove the haze"), T.S("Enlève aussi les faisceaux des phares et des lampes. F3 en jeu pour comparer.", "Also removes headlight and lamp beams. F3 in game to compare."), delegate { engine.ClearAir = !engine.ClearAir; engine.TellAir(0); });
                 Para(g, T.S("Les réglages fins de l'image sont dans le jeu, avec F10. Changer de profil ou de ×2 ici les remplace.", "Fine picture settings are in game, with F10. Changing the profile or ×2 here replaces them."), 15, Ink.Faint, new RectangleF(In - 3, y + 18, Out - In, 44));
             }
             else if (part == "engine")
             {
-                bool next = engine.InNext, lab = engine.InLab, sharp = !next && !lab && engine.Sharp && engine.HasTrial;
-                if (engine.HasNext) y = Choice(g, "e081", y, next, T.S("0.8.1, adapté à ta carte", "0.8.1, adapted to your card"), T.S("Le plus récent. Conseillé : moins de coupures en conduisant.", "The newest. Recommended: fewer stutters while driving."), delegate { engine.Next = true; engine.Lab = false; });
-                if (engine.HasTrial) y = Choice(g, "e075", y, sharp, T.S("0.7.5 avec netteté", "0.7.5 with sharpening"), T.S("Ton moteur d'avant, avec ses shaders déjà prêts.", "Your previous engine, with its shaders ready."), delegate { engine.Next = engine.Lab = false; engine.Sharp = true; });
-                y = Choice(g, "eold", y, !next && !lab && !sharp, T.S("0.7.5 d'origine", "Original 0.7.5"), T.S("Sans netteté, en secours.", "Without sharpening, as a fallback."), delegate { engine.Next = engine.Lab = engine.Sharp = false; });
-                if (engine.HasLab) y = Choice(g, "elab", y, lab, T.S("0.7.5 pour le test de la fumée", "0.7.5 for the haze test"), T.S("En jeu, dans la fumée, F3 essaie chaque effet en une minute. Remets la 0.8.1 après.", "In game, in the haze, F3 tries each effect in a minute. Go back to 0.8.1 after."), delegate { engine.Lab = true; engine.Next = false; });
+                bool new90 = engine.In90, next = engine.InNext, lab = engine.InLab, sharp = !next && !lab && engine.Sharp && engine.HasTrial;
+                if (engine.Has90) y = Choice(g, "e090", y, new90, T.S("0.9.0, le plus récent", "0.9.0, the latest"), T.S("Moins de coupures, routes plus nettes. S'il pose problème, reprends la 0.8.1 juste en dessous.", "Fewer stutters, sharper roads. If it causes trouble, go back to 0.8.1 just below."), delegate { engine.Trial90 = true; engine.Lab = false; });
+                if (engine.HasNext) y = Choice(g, "e081", y, next && !new90, T.S("0.8.1, adapté à ta carte", "0.8.1, adapted to your card"), T.S("Le moteur d'avant, en secours.", "The previous engine, as a fallback."), delegate { engine.Next = true; engine.Trial90 = engine.Lab = false; });
+                if (engine.HasTrial) y = Choice(g, "e075", y, sharp, T.S("0.7.5 avec netteté", "0.7.5 with sharpening"), T.S("Ton moteur d'avant, avec ses shaders déjà prêts.", "Your previous engine, with its shaders ready."), delegate { engine.Next = engine.Trial90 = engine.Lab = false; engine.Sharp = true; });
+                if (!engine.Has90 || !engine.HasTrial || (!next && !lab && !sharp)) y = Choice(g, "eold", y, !next && !lab && !sharp, T.S("0.7.5 d'origine", "Original 0.7.5"), T.S("Sans netteté, en secours.", "Without sharpening, as a fallback."), delegate { engine.Next = engine.Trial90 = engine.Lab = engine.Sharp = false; });
+                if (engine.HasLab && (lab || !engine.Has90)) y = Choice(g, "elab", y, lab, T.S("0.7.5 pour le test de la fumée", "0.7.5 for the haze test"), T.S("En jeu, dans la fumée, F3 essaie chaque effet en une minute. Remets la 0.8.1 après.", "In game, in the haze, F3 tries each effect in a minute. Go back to 0.8.1 after."), delegate { engine.Lab = true; engine.Next = engine.Trial90 = false; });
                 y = Switch(g, "majauto", y, engine.AutoUpdate, T.S("Mises à jour de Cryonix", "Cryonix updates"), updater.CanUndo ? T.S("Cherche une nouvelle version au démarrage. Avant : ", "Looks for a new version at start. Before: ") + updater.UndoVersion : T.S("Cherche une nouvelle version au démarrage. Rien ne s'installe sans ton clic.", "Looks for a new version at start. Nothing installs without your click."), delegate { engine.AutoUpdate = !engine.AutoUpdate; });
                 y = Switch(g, "quick", y, engine.Quick, T.S("Lancement rapide", "Quick start"), T.S("Prépare seulement les shaders déjà utilisés. Plus de saccades dans les endroits nouveaux.", "Only prepares shaders already used. More stutter in places you have not been."), delegate { engine.Quick = !engine.Quick; });
                 Small(g, "prepare", T.S("Préparer les shaders", "Prepare shaders"), new RectangleF(In, y + 22, 196, 40), delegate { page = "play"; Start(true); });
@@ -991,7 +993,7 @@ namespace Cryonix
             Title(g, T.S("Crédits", "Credits"), 52, Ink.Text, In, 84);
             Para(g, T.S(
                 "Cryonix n'a pas écrit le moteur. Il repose sur le travail de ces projets libres :\n\n"
-                + "Vodka 0.7.5 et 0.8.1, par skuza et ses contributeurs : le moteur.\n"
+                + "Vodka 0.7.5, 0.8.1 et 0.9.0, par skuza et ses contributeurs : le moteur.\n"
                 + "AURA 1.0.3, par nogueiraaaabb : l'adaptation aux GTX 16.\n"
                 + "PengVIn : l'idée du bilan du PC et du détail des sessions.\n"
                 + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2) et tous ceux cités dans leurs README.\n"
@@ -1000,7 +1002,7 @@ namespace Cryonix
                 + "Licence GPL-3.0-or-later. Aucun fichier du jeu n'est fourni : il faut ta propre copie.\n"
                 + "Projet indépendant, sans lien avec l'éditeur du jeu.",
                 "Cryonix did not write the engine. It stands on these free projects:\n\n"
-                + "Vodka 0.7.5 and 0.8.1, by skuza and contributors: the engine.\n"
+                + "Vodka 0.7.5, 0.8.1 and 0.9.0, by skuza and contributors: the engine.\n"
                 + "AURA 1.0.3, by nogueiraaaabb: the GTX 16 adaptation.\n"
                 + "PengVIn: the idea of the PC check and session details.\n"
                 + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2) and everyone named in their READMEs.\n"

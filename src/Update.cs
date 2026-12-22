@@ -12,7 +12,7 @@ namespace Cryonix
 {
     class Manifest
     {
-        public class Item { public string Name, Sha, From = ""; public long Size; }
+        public class Item { public string Name, Sha, From = ""; public long Size; public bool Extra; }
 
         public string Version = "", Notes = "";
         public bool Shaders;
@@ -20,6 +20,12 @@ namespace Cryonix
 
         /// Seuls ces fichiers peuvent venir d'une mise a jour, et seulement a cote de Cryonix.
         public static readonly string[] Allowed = { "Cryonix.exe", "vodka-081.exe", "vodka-stable.exe" };
+
+        /// Les fichiers ajoutes depuis la 2.7.1. Leur ligne commence par "plus" : un Cryonix plus ancien la saute
+        /// au lieu de refuser toute la mise a jour, puis le nouveau vient chercher ce qui lui manque.
+        public static readonly string[] Extras = { "vodka-090.exe" };
+
+        public static bool Known(string name) { return Array.IndexOf(Allowed, name) >= 0 || Array.IndexOf(Extras, name) >= 0; }
 
         public static Manifest Parse(string text)
         {
@@ -33,13 +39,13 @@ namespace Cryonix
                 if (key == "version") m.Version = rest;
                 else if (key == "shaders") m.Shaders = rest == "oui";
                 else if (key == "notes") m.Notes = rest;
-                else if (key == "file")
+                else if (key == "file" || key == "plus")
                 {
                     string[] p = rest.Split(' ');
                     // name sha taille [version ou il est publie, si plus ancienne]
-                    if (p.Length < 3 || p.Length > 4 || Array.IndexOf(Allowed, p[0]) < 0 || p[1].Length != 64) throw new InvalidDataException("ligne refusee : " + line);
+                    if (p.Length < 3 || p.Length > 4 || Array.IndexOf(key == "plus" ? Extras : Allowed, p[0]) < 0 || p[1].Length != 64) throw new InvalidDataException("ligne refusee : " + line);
                     if (p.Length == 4 && !System.Text.RegularExpressions.Regex.IsMatch(p[3], @"^\d+\.\d+\.\d+$")) throw new InvalidDataException("ligne refusee : " + line);
-                    m.Files.Add(new Item { Name = p[0], Sha = p[1].ToLowerInvariant(), Size = long.Parse(p[2]), From = p.Length == 4 ? p[3] : "" });
+                    m.Files.Add(new Item { Name = p[0], Sha = p[1].ToLowerInvariant(), Size = long.Parse(p[2]), From = p.Length == 4 ? p[3] : "", Extra = key == "plus" });
                 }
             }
             if (!System.Text.RegularExpressions.Regex.IsMatch(m.Version, @"^\d+\.\d+\.\d+$")) throw new InvalidDataException("version illisible");
@@ -55,7 +61,7 @@ namespace Cryonix
             if (Notes.Length > 0) b.Append("notes ").Append(Notes.Replace("\r", " ").Replace("\n", " ")).Append("\n");
             foreach (Item f in Files)
             {
-                b.Append("file ").Append(f.Name).Append(' ').Append(f.Sha).Append(' ').Append(f.Size);
+                b.Append(f.Extra ? "plus " : "file ").Append(f.Name).Append(' ').Append(f.Sha).Append(' ').Append(f.Size);
                 if (f.From.Length > 0 && f.From != Version) b.Append(' ').Append(f.From);
                 b.Append("\n");
             }
@@ -156,7 +162,11 @@ namespace Cryonix
                 string sig = Encoding.ASCII.GetString(Get(Base + "/latest/download/manifest.sig", 8000));
                 if (!Verify(text, sig, Key)) { Log("signature refusee : rien n'est propose"); return false; }
                 Manifest m = Manifest.Parse(Encoding.UTF8.GetString(text));
-                if (Compare(m.Version, Mine) <= 0) return false;
+                int newer = Compare(m.Version, Mine);
+                if (newer < 0) return false;
+                // Deja a jour : seulement un moteur que l'ancien Cryonix ne savait pas telecharger.
+                if (newer == 0) m.Files.RemoveAll(delegate(Manifest.Item f) { return !f.Extra || File.Exists(Target(f.Name)); });
+                if (m.Files.Count == 0) return false;
                 Found = m;
                 return true;
             }
@@ -192,7 +202,9 @@ namespace Cryonix
                     ready.Add(f);
                 }
                 if (ready.Count == 0) return null;
-                Swap(ready, dir, m.Version);
+                // Un moteur ajoute a la meme version ne remplace rien : le retour a la version d'avant reste possible.
+                if (m.Version == Mine) foreach (Manifest.Item f in ready) File.Copy(Path.Combine(dir, f.Name), Target(f.Name));
+                else Swap(ready, dir, m.Version);
                 Log("installe " + m.Version + " (" + ready.Count + " fichier(s))");
                 return null;
             }
@@ -225,7 +237,7 @@ namespace Cryonix
                 foreach (string file in Directory.GetFiles(Back))
                 {
                     string name = Path.GetFileName(file);
-                    if (Array.IndexOf(Manifest.Allowed, name) < 0) continue;
+                    if (!Manifest.Known(name)) continue;
                     string place = Target(name);
                     if (File.Exists(place)) File.Move(place, Path.Combine(swap, name));
                     File.Move(file, place);
@@ -266,19 +278,21 @@ namespace Cryonix
             string dir = Path.Combine(outDir, "v" + m.Version);
             if (Directory.Exists(dir)) Directory.Delete(dir, true);
             Directory.CreateDirectory(dir);
-            foreach (string name in Manifest.Allowed)
+            var all = new List<string>(Manifest.Allowed);
+            all.AddRange(Manifest.Extras);
+            foreach (string name in all)
             {
                 string file = name == "Cryonix.exe" ? self : Path.Combine(root, name);
                 Manifest.Item old;
                 // Moteur absent (publication depuis GitHub) : on garde celui deja publie.
                 if (!File.Exists(file)) { if (before.TryGetValue(name, out old)) m.Files.Add(old); continue; }
-                var item = new Manifest.Item { Name = name, Sha = Sha(file), Size = new FileInfo(file).Length, From = m.Version };
+                var item = new Manifest.Item { Name = name, Sha = Sha(file), Size = new FileInfo(file).Length, From = m.Version, Extra = Array.IndexOf(Manifest.Extras, name) >= 0 };
                 // Un moteur deja publie et inchange n'est pas renvoye : on pointe vers la version qui l'a.
                 if (name != "Cryonix.exe" && before.TryGetValue(name, out old) && old.Sha == item.Sha && Compare(old.From, m.Version) < 0) item.From = old.From;
                 else
                 {
                     File.Copy(file, Path.Combine(dir, name));
-                    if (name == "vodka-081.exe") m.Shaders = true;
+                    if (name == "vodka-081.exe" || name == "vodka-090.exe") m.Shaders = true;
                 }
                 m.Files.Add(item);
             }

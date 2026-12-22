@@ -338,18 +338,20 @@ namespace Cryonix
         public string[,] Settings;
         /// Sur une RTX (8 Go le plus souvent), les textures a la place de celles des GTX 16.
         public string RtxTextures;
+        /// Sur une RTX : le detail automatique et le decor. Le DLSS et une carte plus forte laissent plus de marge.
+        public string RtxDynLod, RtxDraw, RtxCrowd;
     }
 
     sealed class Engine
     {
-        public const string Version = "2.6.2";
+        public const string Version = "2.7.1";
         public const string GameExe = "game_scarlett_master.exe";
         const string Title = "7952987A";
 
         public readonly string Root;
         public string GameDir = "";
         public string ProfileId = "equilibre";
-        public bool AutoDetail = true, FrameGen = true, ShowFps, StayOpen, Sharp, Lab, Next, Discord;
+        public bool AutoDetail = true, FrameGen = true, ShowFps, StayOpen, Sharp, Lab, Next, Trial90, Discord;
         /// Les contenus que le joueur a achetes sur son compte Xbox. Coupes tant qu'il ne les declare pas.
         public bool Ultimate, VicePack;
         /// La lumiere des lampes dans l'air, qui remplit les pieces de fumee sur GTX 16 : enlevee, sauf demande.
@@ -358,6 +360,10 @@ namespace Cryonix
         public bool Quick;
         /// Cherche une nouvelle version de Cryonix au demarrage (GitHub, signee).
         public bool AutoUpdate = true;
+        /// 0.9.0 : filtrage anisotrope 16x, pour les routes et les sols vus de biais.
+        public bool Aniso = true;
+        /// Essai : un lecteur de textures de plus sur un processeur de 12 threads ou moins.
+        public bool Loader3;
         public bool Animate = true, Sounds = true;
         /// Le numero public de l'application creee sur le site de Discord. Ce n'est pas un mot de passe.
         public string DiscordId = "";
@@ -387,12 +393,15 @@ namespace Cryonix
             Discord = ini.Get("discord", "off") == "on" && DiscordId.Length > 0;
             Quick = ini.Get("lancement_rapide", "off") == "on";
             AutoUpdate = ini.Get("maj_auto", "on") == "on";
+            Loader3 = ini.Get("lecteur_de_plus", "off") == "on";
+            Aniso = ini.Get("filtrage_16x", "on") == "on";
             DiscordMission = ini.Get("discord_mission", "off") == "on";
             Gtx16 = ini.Get("gtx16_mode", "auto");
             StayOpen = ini.Get("stay_open", "off") == "on";
             Sharp = ini.Get("sharp", "off") == "on";
             Lab = ini.Get("lab", "off") == "on";
             Next = ini.Get("moteur_081", "off") == "on";
+            Trial90 = ini.Get("moteur_090", "on") == "on";
             Int8 = ini.Get("dlss_int8", "off") == "on";
             applied = ini.Get("applied", "");
             if (GameDir.Length == 0) GameDir = FromVodka();
@@ -408,9 +417,18 @@ namespace Cryonix
         public bool HasLab { get { return File.Exists(LabExe) && HasTrial; } }
         public bool InLab { get { return Lab && HasLab && !InNext; } }
         /// La base 0.8.1 adaptee, a l'essai : son moteur et son cache sont a part, rien n'est melange.
-        public string NextExe { get { return Path.Combine(Root, "vodka-081.exe"); } }
-        public bool HasNext { get { return File.Exists(NextExe) && File.Exists(Stable); } }
-        public bool InNext { get { return Next && HasNext; } }
+        public string Exe081 { get { return Path.Combine(Root, "vodka-081.exe"); } }
+        public bool HasNext { get { return File.Exists(Exe081) && File.Exists(Stable); } }
+        /// La 0.9.0, a l'essai a cote de la 0.8.1 : elle refuse les shaders de remplacement d'avant, donc elle a les siens.
+        public string Exe090 { get { return Path.Combine(Root, "vodka-090.exe"); } }
+        public string Pack090 { get { return Path.Combine(Root, "shader-replace-090"); } }
+        public bool Has90 { get { return File.Exists(Exe090) && File.Exists(Stable); } }
+        public bool In90 { get { return Trial90 && Has90; } }
+        public string NextExe { get { return In90 ? Exe090 : Exe081; } }
+        /// Un moteur recent et adapte : la 0.9.0 ou la 0.8.1.
+        public bool InNext { get { return In90 || (Next && HasNext); } }
+        /// Pour les sessions : quel moteur a tourne.
+        public string Motor { get { return In90 ? "0.9.0" : InNext ? "0.8.1" : "0.7.5"; } }
         /// Lu par ce moteur deux fois par seconde pendant le jeu.
         public string RanFile { get { return Path.Combine(Root, "logs", "programmes.ran"); } }
         public string LabFile { get { return Path.Combine(Root, "fumee-test.ini"); } }
@@ -456,7 +474,7 @@ namespace Cryonix
             catch (UnauthorizedAccessException) { }
         }
         public string Data { get { return Path.Combine(Root, "data"); } }
-        public string Cache { get { return Path.Combine(Root, InNext ? "cache-081" : "cache"); } }
+        public string Cache { get { return Path.Combine(Root, In90 ? "cache-090" : InNext ? "cache-081" : "cache"); } }
         public string Saves { get { return Path.Combine(Data, Title, "saves"); } }
         public string SettingsFile { get { return Path.Combine(Data, Title, "settings.ini"); } }
         public string Log { get { return Path.Combine(Root, "logs", "cryonix.log"); } }
@@ -502,7 +520,7 @@ namespace Cryonix
         {
             new Profile
             {
-                Id = "fluide", DynLod = "24,28,0.5,0.7", StreamMb = 1000, RtxTextures = "2 levels down",
+                Id = "fluide", DynLod = "24,28,0.5,0.7", StreamMb = 1000, RtxTextures = "2 levels down", RtxDynLod = "36,42,0.5,0.85", RtxDraw = "80%", RtxCrowd = "65%",
                 Name = T.S("Fluide", "Smooth"),
                 About = T.S("Le plus de FPS. Moins de monde et de détails au loin.", "Highest FPS. Fewer people and less distant detail."),
                 Settings = new[,]
@@ -514,7 +532,7 @@ namespace Cryonix
             },
             new Profile
             {
-                Id = "equilibre", DynLod = "20,24,0.5,0.85", StreamMb = 1200, RtxTextures = "1 level down",
+                Id = "equilibre", DynLod = "20,24,0.5,0.85", StreamMb = 1200, RtxTextures = "1 level down", RtxDynLod = "28,33,0.6,1.0", RtxDraw = "100%", RtxCrowd = "100%",
                 Name = T.S("Équilibré", "Balanced"),
                 About = T.S("Image nette, FPS stables. Le profil conseillé.", "Clean image, steady FPS. The recommended profile."),
                 Settings = new[,]
@@ -526,7 +544,7 @@ namespace Cryonix
             },
             new Profile
             {
-                Id = "beau", DynLod = "17,21,0.6,1.0", RtxTextures = "full",
+                Id = "beau", DynLod = "17,21,0.6,1.0", RtxTextures = "full", RtxDynLod = "24,28,0.7,1.0", RtxDraw = "100%", RtxCrowd = "100%",
                 Name = T.S("Beau", "Pretty"),
                 About = T.S("Ville pleine et détails au loin. Les FPS baissent.", "Full city and distant detail. FPS will drop."),
                 Settings = new[,]
@@ -589,12 +607,15 @@ namespace Cryonix
             ini.Set("cryonix", "discord_id", DiscordId);
             ini.Set("cryonix", "lancement_rapide", Quick ? "on" : "off");
             ini.Set("cryonix", "maj_auto", AutoUpdate ? "on" : "off");
+            ini.Set("cryonix", "lecteur_de_plus", Loader3 ? "on" : "off");
+            ini.Set("cryonix", "filtrage_16x", Aniso ? "on" : "off");
             ini.Set("cryonix", "discord_mission", DiscordMission ? "on" : "off");
             ini.Set("cryonix", "gtx16_mode", Gtx16);
             ini.Set("cryonix", "stay_open", StayOpen ? "on" : "off");
             ini.Set("cryonix", "sharp", Sharp ? "on" : "off");
             ini.Set("cryonix", "lab", Lab ? "on" : "off");
             ini.Set("cryonix", "moteur_081", Next ? "on" : "off");
+            ini.Set("cryonix", "moteur_090", Trial90 ? "on" : "off");
             ini.Set("cryonix", "dlss_int8", Int8 ? "on" : "off");
             ini.Set("cryonix", "applied", applied);
             ini.Save(ConfigFile);
@@ -604,7 +625,7 @@ namespace Cryonix
         /// modifie en jeu avec F10 reste donc en place d'un lancement a l'autre.
         public void ApplyProfile()
         {
-            string want = ProfileId + (SoftRt ? "+gtx16" : "") + (Rtx ? (InInt8 ? "+rtx8" : "+rtx") : "") + (FrameGen ? "+fg" : "");
+            string want = ProfileId + (SoftRt ? "+gtx16" : "") + (Rtx ? (InInt8 ? "+rtx8b" : "+rtxb") : "") + (FrameGen ? "+fg" : "");
             if (want == applied && File.Exists(SettingsFile)) return;
             Ini ini = Ini.Load(SettingsFile);
             if (SoftRt)
@@ -619,6 +640,9 @@ namespace Cryonix
             if (Rtx)
             {
                 ini.Set("picture", "texture_detail", Find(ProfileId).RtxTextures);
+                ini.Set("picture", "draw_scale", Find(ProfileId).RtxDraw);
+                ini.Set("picture", "crowd_density", Find(ProfileId).RtxCrowd);
+                ini.Set("picture", "traffic_density", Find(ProfileId).RtxCrowd);
                 // RTX 20/30 : pas de generation d'images DLSS sans le paquet INT8, donc FSR. RTX 40/50 : celle de DLSS.
                 string arch = Pc.Arch(Card);
                 ini.Set("picture", "frame_generator", InInt8 || arch == "ada" || arch == "blackwell" ? "dlss" : "fsr");
@@ -633,7 +657,8 @@ namespace Cryonix
         public void UseEngine()
         {
             if (!HasTrial && !InNext) return;
-            if (InNext) KeepData();
+            if (InNext) KeepData(In90 ? "-avant-090" : "-avant-081");
+            if (In90) { Unpack90(); WarmCache(); }
             if (CanClearAir) TellAir(0);
             var want = new FileInfo(InNext ? NextExe : InLab ? LabExe : Sharp && HasTrial ? Trial : Stable);
             var now = new FileInfo(Exe);
@@ -642,15 +667,59 @@ namespace Cryonix
             if (!Sharp && !InNext) return;
             // Une premiere valeur seulement : ensuite, celle choisie en jeu avec F10 reste.
             Ini ini = Ini.Load(SettingsFile);
+            if (In90 && ini.Get("anisotropic_filtering", "") != (Aniso ? "on" : "off"))
+            {
+                ini.Set("picture", "anisotropic_filtering", Aniso ? "on" : "off");
+                ini.Save(SettingsFile);
+            }
             if (ini.Get("upscaler_sharpening", "").Length > 0) return;
             ini.Set("picture", "upscaler_sharpening", "0.4");
             ini.Save(SettingsFile);
         }
 
-        /// Une seule fois, avant le premier lancement de la 0.8.1 : une copie des sauvegardes et des reglages.
-        void KeepData()
+        /// Les shaders de remplacement de Vodka 0.9.0, ranges dans Cryonix.exe : poses s'ils manquent.
+        void Unpack90()
         {
-            string kept = Data + "-avant-081", staged = kept + ".part";
+            if (Directory.Exists(Pack090)) return;
+            string staged = Pack090 + ".part";
+            if (Directory.Exists(staged)) Directory.Delete(staged, true);
+            using (Stream s = System.Reflection.Assembly.GetExecutingAssembly().GetManifestResourceStream("shaders-090.bin"))
+            using (var plain = new System.IO.Compression.DeflateStream(s, System.IO.Compression.CompressionMode.Decompress))
+            using (var r = new BinaryReader(plain, Encoding.UTF8))
+                for (int n = r.ReadInt32(); n > 0; n--)
+                {
+                    string to = Path.Combine(staged, r.ReadString().Replace('/', Path.DirectorySeparatorChar));
+                    int size = r.ReadInt32();
+                    byte[] data = r.ReadBytes(size);
+                    if (data.Length != size) throw new InvalidDataException("shaders 0.9.0 incomplets");
+                    Directory.CreateDirectory(Path.GetDirectoryName(to));
+                    File.WriteAllBytes(to, data);
+                }
+            Directory.Move(staged, Pack090);
+        }
+
+        /// La 0.9.0 reprend les shaders de la 0.8.1 qui n'ont pas change. Une copie : le cache de la 0.8.1 n'est pas touche.
+        /// Sans les textures (dstorage, plusieurs Go), qu'elle refait en jouant.
+        void WarmCache()
+        {
+            string from = Path.Combine(Root, "cache-081"), to = Path.Combine(Root, "cache-090"), staged = to + ".part";
+            if (Directory.Exists(to) || !Directory.Exists(from)) return;
+            try
+            {
+                if (Directory.Exists(staged)) Directory.Delete(staged, true);
+                Directory.CreateDirectory(staged);
+                foreach (string part in new[] { "pipelines", "shaders", "images" })
+                    if (Directory.Exists(Path.Combine(from, part))) CopyTree(Path.Combine(from, part), Path.Combine(staged, part));
+                Directory.Move(staged, to);
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
+
+        /// Une seule fois, avant le premier lancement d'un nouveau moteur : une copie des sauvegardes et des reglages.
+        void KeepData(string suffix)
+        {
+            string kept = Data + suffix, staged = kept + ".part";
             if (Directory.Exists(kept) || !Directory.Exists(Data)) return;
             if (Directory.Exists(staged)) Directory.Delete(staged, true);
             CopyTree(Data, staged);
@@ -720,7 +789,7 @@ namespace Cryonix
             env["LARP_GAME_DIR"] = GameDir;
             env["LARP_CACHE_DIR"] = Cache;
             env["LARP_DATA_DIR"] = Data;
-            env["LARP_SHADER_REPLACE"] = Path.Combine(Root, "shader-replace");
+            env["LARP_SHADER_REPLACE"] = In90 ? Pack090 : Path.Combine(Root, "shader-replace");
             if (SoftRt)
             {
                 env["LARP_SOFT_RT"] = "1";
@@ -768,7 +837,8 @@ namespace Cryonix
             }
             env["LARP_PERF_OVERLAY"] = !ShowFps ? "0" : dressed ? "mini" : "1";
             if (Ultimate || VicePack) env["LARP_OWNED"] = (Ultimate ? "9PN4LLBR8RCH" : "") + (Ultimate && VicePack ? "," : "") + (VicePack ? "9PLVSSH8849X" : "");
-            if (AutoDetail) env["LARP_DYN_LOD"] = Find(ProfileId).DynLod;
+            if (AutoDetail) env["LARP_DYN_LOD"] = Rtx ? Find(ProfileId).RtxDynLod : Find(ProfileId).DynLod;
+            if (Loader3) env["LARP_DSTORAGE_TOPOLOGY_V2"] = "1";
             return info;
         }
 
@@ -1541,20 +1611,23 @@ namespace Cryonix
         /// La 0.8.1 a ses sources et son dossier de compilation : l'autre moteur n'est jamais recompile avec.
         /// Le moteur du test de la fumee passe d'abord quand ses sources viennent de changer.
         bool Next { get { return File.Exists(Path.Combine(home, "source-081", "Cargo.toml")) && !(File.Exists(Trial081) && File.Exists(Lab) && Newer(Path.Combine(home, "source"), File.GetLastWriteTimeUtc(Lab))); } }
-        string Source { get { return Path.Combine(home, Next ? "source-081" : "source"); } }
-        string Target { get { return Path.Combine(home, Next ? "build-081" : "build"); } }
+        /// La 0.9.0 d'abord, tant qu'elle n'est pas compilee ou que ses sources ont change.
+        public bool For90 { get { return File.Exists(Path.Combine(home, "source-090", "Cargo.toml")) && (!File.Exists(Trial090) || Newer(Path.Combine(home, "source-090"), File.GetLastWriteTimeUtc(Trial090))); } }
+        string Source { get { return Path.Combine(home, For90 ? "source-090" : Next ? "source-081" : "source"); } }
+        string Target { get { return Path.Combine(home, For90 ? "build-090" : Next ? "build-081" : "build"); } }
         string Built { get { return Path.Combine(Target, "x86_64-pc-windows-msvc", "release", "vodka.exe"); } }
         string Engine { get { return Path.Combine(app, "vodka.exe"); } }
         string Stable { get { return Path.Combine(app, "vodka-stable.exe"); } }
         string Lab { get { return Path.Combine(app, "vodka-fumee.exe"); } }
         string Trial081 { get { return Path.Combine(app, "vodka-081.exe"); } }
+        string Trial090 { get { return Path.Combine(app, "vodka-090.exe"); } }
         public string Log { get { return Path.Combine(app, "logs", "moteur.log"); } }
 
         /// Vrai quand le code source est plus recent que le moteur installe.
         public bool Pending()
         {
             if (!File.Exists(Path.Combine(Source, "Cargo.toml")) || !File.Exists(Engine)) return false;
-            if (Next && !File.Exists(Trial081)) return true;
+            if (For90 || (Next && !File.Exists(Trial081))) return true;
             DateTime engine = File.GetLastWriteTimeUtc(Next ? Trial081 : Engine);
             if (!Next && File.Exists(Lab) && File.GetLastWriteTimeUtc(Lab) > engine) engine = File.GetLastWriteTimeUtc(Lab);
             return Newer(Source, engine);
@@ -1594,14 +1667,15 @@ namespace Cryonix
         }
 
         /// Met le moteur en place a l'abri la premiere fois, puis pose le nouveau a cote, a l'essai.
-        public bool Install()
+        /// Rend "0.9.0", "0.8.1" ou "" (le moteur du test de la fumee).
+        public string Install()
         {
-            bool next = Next;
-            string slot = next ? Trial081 : Lab;
+            string which = For90 ? "0.9.0" : Next ? "0.8.1" : "";
+            string slot = which == "0.9.0" ? Trial090 : which == "0.8.1" ? Trial081 : Lab;
             if (!File.Exists(Stable)) File.Copy(Engine, Stable);
             File.Copy(Built, slot, true);
             File.SetLastWriteTimeUtc(slot, DateTime.UtcNow);
-            return next;
+            return which;
         }
     }
 
@@ -2092,7 +2166,7 @@ namespace Cryonix
                 engine.ApplyProfile();
                 engine.UseEngine();
                 Directory.CreateDirectory(engine.Cache);
-                string head = "Cryonix " + Engine.Version + " | " + engine.Card + " | " + engine.ProfileId + " | gtx16=" + engine.SoftRt + " rtx=" + engine.Rtx + " int8=" + engine.InInt8 + " auto=" + engine.AutoDetail + " fg=" + engine.FrameGen + " essai=" + (engine.HasTrial && engine.Sharp) + " fumee=" + engine.InLab + " air=" + (engine.CanClearAir ? engine.ClearAir ? "enleve" : "normal" : "-") + " rapide=" + (engine.Quick ? "oui" : "non") + " moteur=" + (engine.InNext ? "0.8.1" : "0.7.5");
+                string head = "Cryonix " + Engine.Version + " | " + engine.Card + " | " + engine.ProfileId + " | gtx16=" + engine.SoftRt + " rtx=" + engine.Rtx + " int8=" + engine.InInt8 + " auto=" + engine.AutoDetail + " fg=" + engine.FrameGen + " essai=" + (engine.HasTrial && engine.Sharp) + " fumee=" + engine.InLab + " air=" + (engine.CanClearAir ? engine.ClearAir ? "enleve" : "normal" : "-") + " rapide=" + (engine.Quick ? "oui" : "non") + " moteur=" + engine.Motor;
                 preparing = prepare;
                 nothing = false;
                 meter = new Meter();
@@ -2211,11 +2285,13 @@ namespace Cryonix
                 {
                     try
                     {
-                        bool next = builder.Install();
+                        string which = builder.Install();
                         updateReady = false;
-                        if (next) { engine.Next = true; engine.Lab = false; } else engine.Lab = true;
+                        if (which == "0.9.0") { engine.Trial90 = true; engine.Lab = false; }
+                        else if (which == "0.8.1") { engine.Next = true; engine.Trial90 = engine.Lab = false; }
+                        else { engine.Lab = true; engine.Trial90 = false; }
                         engine.Save();
-                        notice = next ? T.S("Moteur 0.8.1 activé. Pour revenir à l'ancien : Réglages, Moteur.", "Engine 0.8.1 is on. To go back: Settings, Engine.")
+                        notice = which.Length > 0 ? T.S("Moteur " + which + " activé. Pour revenir à l'ancien : Réglages, Moteur.", "Engine " + which + " is on. To go back: Settings, Engine.")
                             : T.S("Test de la fumée activé. Tu peux le couper dans Réglages.", "Haze test is on. You can turn it off in Settings.");
                     }
                     catch (Exception x) { notice = T.S("Moteur compilé, mais pas installé : ", "Engine built but not installed: ") + x.Message; }
@@ -2489,6 +2565,19 @@ namespace Cryonix
                     Is(badLast, "refuse un manifeste precedent mal signe");
                     var u2 = new Updater(pote2, poSelf); u2.Base = u.Base; u2.Key = pub; u2.Mine = "2.5.0";
                     Is(u2.Check() && u2.Install() == null && File.ReadAllText(poSelf) == "cryonix 2.6.1" && File.ReadAllText(Path.Combine(pote2, "vodka-081.exe")) == "moteur A", "un pote en retard recupere le moteur de la version d'avant");
+                    // le moteur 0.9.0 : un ancien Cryonix saute sa ligne, le nouveau vient le chercher
+                    File.Copy(Path.Combine(pubDir, "derniere.txt"), Path.Combine(keyDir, "derniere.txt"), true);
+                    File.WriteAllText(riSelf, "cryonix 2.7.1"); File.WriteAllText(Path.Combine(rida, "vodka-090.exe"), "moteur 090");
+                    string pub4 = Updater.Publish(rida, riSelf, keyFile, pubDir, "", "2.7.1"), text4 = File.ReadAllText(Path.Combine(pub4, "manifest.txt"));
+                    Is(text4.Contains("\nplus vodka-090.exe ") && !text4.Contains("file vodka-090.exe") && Manifest.Parse(text4).Shaders && File.Exists(Path.Combine(pub4, "vodka-090.exe")), "publie le moteur 0.9.0 sur une ligne que l'ancien Cryonix saute");
+                    put(pub4, "2.7.1");
+                    File.WriteAllText(poSelf, "cryonix 2.7.1"); string backBefore = File.ReadAllText(Path.Combine(pote2, "maj", "avant", "version.txt"));
+                    var u4 = new Updater(pote2, poSelf); u4.Base = u.Base; u4.Key = pub; u4.Mine = "2.7.1";
+                    Is(u4.Check() && u4.Found.Files.Count == 1 && u4.Install() == null && File.ReadAllText(Path.Combine(pote2, "vodka-090.exe")) == "moteur 090"
+                        && File.ReadAllText(Path.Combine(pote2, "maj", "avant", "version.txt")) == backBefore && !u4.Check(), "ajoute le moteur manquant, une seule fois, sans perdre le retour");
+                    bool refused3 = false;
+                    try { Manifest.Parse("version 9.9.9\nplus evil.exe " + new string('a', 64) + " 1\n"); } catch (InvalidDataException) { refused3 = true; }
+                    Is(refused3, "refuse aussi un ajout inconnu");
                     bool refused = false;
                     try { Manifest.Parse("version 9.9.9\nfile ..\\evil.exe " + new string('a', 64) + " 1\n"); } catch (InvalidDataException) { refused = true; }
                     bool refused2 = false;
@@ -2524,7 +2613,7 @@ namespace Cryonix
                 rtx.ApplyProfile();
                 Ini rini = Ini.Load(rtx.SettingsFile);
                 Is(rini.Get("upscaler", "") == "dlss" && rini.Get("frame_generator", "") == "fsr" && rini.Get("frame_generation", "") == "2x"
-                    && rini.Get("texture_detail", "") == "1 level down" && rini.Get("ray_reconstruction", "") == "off" && rini.Get("gamma", "") == "1.1"
+                    && rini.Get("texture_detail", "") == "1 level down" && rini.Get("draw_scale", "") == "100%" && rini.Get("crowd_density", "") == "100%" && run.EnvironmentVariables["LARP_DYN_LOD"] == "28,33,0.6,1.0" && rini.Get("ray_reconstruction", "") == "off" && rini.Get("gamma", "") == "1.1"
                     && rini.Get("rt_directional_shadows", "") == "" && rini.Get("global_illumination_quality", "") == "", "RTX 3070 : DLSS, images x2 par FSR, le ray tracing du jeu");
                 rtx.ProfileId = "beau";
                 rtx.ApplyProfile();
@@ -2617,11 +2706,11 @@ namespace Cryonix
                 File.SetLastWriteTimeUtc(Path.Combine(code81, "b.rs"), DateTime.UtcNow.AddDays(-9));
                 File.WriteAllText(Path.Combine(out81, "vodka.exe"), "moteur 081");
                 Is(kit.Pending() && kit.Command().WorkingDirectory.EndsWith("source-081") && kit.Command().EnvironmentVariables["CARGO_TARGET_DIR"].EndsWith("build-081"), "propose la 0.8.1, compilee a part");
-                Is(kit.Install() && !kit.Pending() && says("vodka-081.exe") == "moteur 081" && says("vodka-fumee.exe") == "suivant!" && says("vodka-essai.exe") == "nettete!" && says("vodka-stable.exe") == "ancien", "la pose a cote des autres");
+                Is(kit.Install() == "0.8.1" && !kit.Pending() && says("vodka-081.exe") == "moteur 081" && says("vodka-fumee.exe") == "suivant!" && says("vodka-essai.exe") == "nettete!" && says("vodka-stable.exe") == "ancien", "la pose a cote des autres");
                 File.SetLastWriteTimeUtc(Path.Combine(code, "a.rs"), DateTime.UtcNow.AddMinutes(1));
                 Is(kit.Pending() && kit.Command().WorkingDirectory.EndsWith("source"), "propose le moteur du test quand lui seul a change");
                 File.WriteAllText(Path.Combine(outDir, "vodka.exe"), "test 2");
-                bool was081 = kit.Install();
+                bool was081 = kit.Install() == "0.8.1";
                 File.SetLastWriteTimeUtc(Path.Combine(code, "a.rs"), DateTime.UtcNow.AddMinutes(-5));
                 Is(!was081 && says("vodka-fumee.exe") == "test 2" && says("vodka-081.exe") == "moteur 081" && !kit.Pending(), "sans toucher a la 0.8.1");
                 Is(pick.Cache.EndsWith("cache") && !pick.Command(true).Arguments.Contains("series-s"), "sans elle, rien ne change");
@@ -2655,6 +2744,33 @@ namespace Cryonix
                 Is(new Engine(app).Next, "retient le choix");
                 pick.Next = false; pick.Lab = false; pick.UseEngine();
                 Is(says("vodka.exe") == "nettete!" && pick.Cache.EndsWith("cache"), "revient au moteur habituel et a son cache");
+
+                // ---- 0.9.0 a cote
+                string code90 = Path.Combine(root, "kit", "source-090", "crates"), out90 = Path.Combine(root, "kit", "build-090", "x86_64-pc-windows-msvc", "release");
+                Directory.CreateDirectory(code90); Directory.CreateDirectory(out90);
+                File.WriteAllText(Path.Combine(root, "kit", "source-090", "Cargo.toml"), "");
+                File.WriteAllText(Path.Combine(code90, "c.rs"), "");
+                File.SetLastWriteTimeUtc(Path.Combine(code90, "c.rs"), DateTime.UtcNow.AddDays(-9));
+                File.WriteAllText(Path.Combine(out90, "vodka.exe"), "moteur 090");
+                Is(kit.Pending() && kit.Command().WorkingDirectory.EndsWith("source-090") && kit.Command().EnvironmentVariables["CARGO_TARGET_DIR"].EndsWith("build-090"), "propose la 0.9.0, compilee a part");
+                Is(kit.Install() == "0.9.0" && !kit.Pending() && says("vodka-090.exe") == "moteur 090" && says("vodka-081.exe") == "moteur 081", "pose la 0.9.0 sans toucher a la 0.8.1");
+                pick.Next = true; pick.Trial90 = true;
+                Directory.CreateDirectory(Path.Combine(app, "cache-081", "pipelines")); File.WriteAllText(Path.Combine(app, "cache-081", "pipelines", "created.bin"), "prets");
+                Directory.CreateDirectory(Path.Combine(app, "cache-081", "dstorage")); File.WriteAllText(Path.Combine(app, "cache-081", "dstorage", "data.bin"), "gros");
+                pick.UseEngine();
+                Is(Directory.GetFiles(pick.Pack090, "*", SearchOption.AllDirectories).Length == 183 && !Directory.Exists(pick.Pack090 + ".part"), "pose les 183 shaders de remplacement de la 0.9.0");
+                Is(pick.In90 && pick.Motor == "0.9.0" && says("vodka.exe") == "moteur 090" && pick.Command(false).EnvironmentVariables["LARP_CACHE_DIR"].EndsWith("cache-090")
+                    && pick.Command(true).EnvironmentVariables["LARP_SHADER_REPLACE"].EndsWith("shader-replace-090") && Directory.Exists(Path.Combine(app, "data-avant-090")), "moteur 0.9.0 avec son cache, ses shaders et une copie des sauvegardes");
+                Is(File.Exists(Path.Combine(app, "cache-090", "pipelines", "created.bin")) && !Directory.Exists(Path.Combine(app, "cache-090", "dstorage")) && File.Exists(Path.Combine(app, "cache-081", "dstorage", "data.bin")), "reprend les shaders deja prets, sans les textures");
+                Is(Ini.Load(pick.SettingsFile).Get("anisotropic_filtering", "") == "on", "routes nettes : filtrage 16x actif");
+                pick.Aniso = false; pick.UseEngine(); pick.Save();
+                Is(Ini.Load(pick.SettingsFile).Get("anisotropic_filtering", "") == "off" && !new Engine(app).Aniso, "et se coupe");
+                pick.Aniso = true;
+                pick.Save();
+                Is(new Engine(app).Trial90, "retient la 0.9.0");
+                pick.Trial90 = false; pick.UseEngine();
+                Is(says("vodka.exe") == "moteur 081" && pick.Cache.EndsWith("cache-081") && pick.Command(false).EnvironmentVariables["LARP_SHADER_REPLACE"].EndsWith("shader-replace"), "retour a la 0.8.1 en un clic");
+                pick.Next = false; pick.UseEngine(); pick.Save();
 
                 string part = Path.Combine(root, "partie"), slots = Path.Combine(part, "data", "7952987A", "saves", "x");
                 Func<string, string, DateTime, string> write = delegate(string at, string name, DateTime when)

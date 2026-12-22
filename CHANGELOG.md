@@ -3,6 +3,14 @@
 Chaque version commence par `## numéro : titre`. Le titre et le texte servent au nom et à la description
 de la version sur GitHub, et le titre s'affiche dans Cryonix quand la mise à jour est proposée.
 
+## 2.7.1 : Moteur 0.9.0, routes nettes et profil RTX revu
+
+- Nouveau moteur basé sur Vodka 0.9.0, à côté du 0.8.1. Retour possible dans Réglages > Moteur.
+- Routes et sols plus nets de loin grâce au filtrage 16x. Il se coupe dans Réglages > Image.
+- Les détails automatiques réagissent plus vite quand les FPS chutent d'un coup.
+- Profil RTX : décor, foule et circulation complets en Équilibré, avec un détail automatique réglé pour rester vers 30 FPS avant le ×2.
+- Au premier lancement, une partie des shaders est refaite. C'est long, une seule fois.
+
 ## 2.6.2 : Publication automatique et lancement corrigé
 
 - Le Cryonix du dossier principal ne remplace plus celui du dossier `app`. Avant, il pouvait annuler une mise à jour.
