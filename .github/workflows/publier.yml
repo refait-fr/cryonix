@@ -1,0 +1,91 @@
+# Compile et teste Cryonix a chaque envoi. Si la version n'est pas encore en ligne, la prepare,
+# puis attend l'accord du proprietaire (environnement "publication") avant de signer et publier.
+# La cle de signature est un secret de cet environnement : elle est inaccessible avant l'accord.
+# Seuls des outils de GitHub et d'Ubuntu servent ici, aucune action d'un tiers, a cause de la cle.
+name: Publier Cryonix
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: publier
+
+jobs:
+  compiler:
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+      nouvelle: ${{ steps.version.outputs.nouvelle }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Outils
+        run: sudo apt-get update -q && sudo apt-get install -yq mono-devel
+      - name: Version
+        id: version
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          V=$(grep -oP 'public const string Version = "\K\d+\.\d+\.\d+(?=")' src/Cryonix.cs)
+          test -n "$V"
+          echo "version=$V" >> "$GITHUB_OUTPUT"
+          if gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].tag_name' > tags.txt; then
+            if grep -qxF "v$V" tags.txt; then echo "nouvelle=non" >> "$GITHUB_OUTPUT"; else echo "nouvelle=oui" >> "$GITHUB_OUTPUT"; fi
+          else
+            exit 1
+          fi
+      - name: Compiler
+        working-directory: src
+        run: |
+          mkdir -p ../pret
+          bash mk.sh Cryonix.cs ../pret/Cryonix.exe
+          test -s ../pret/Cryonix.exe
+      - name: Tester
+        run: mono pret/Cryonix.exe --selftest
+      - name: Titre et description
+        run: python3 outils/notes.py CHANGELOG.md "${{ steps.version.outputs.version }}" pret
+      - uses: actions/upload-artifact@v7
+        with:
+          name: pret
+          path: pret/
+          if-no-files-found: error
+
+  publier:
+    needs: compiler
+    if: needs.compiler.outputs.nouvelle == 'oui'
+    runs-on: ubuntu-24.04
+    environment: publication
+    permissions:
+      contents: write
+    env:
+      VERSION: ${{ needs.compiler.outputs.version }}
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: pret
+          path: pret
+      - name: Outils
+        run: sudo apt-get update -q && sudo apt-get install -yq mono-devel
+      - name: Signer
+        env:
+          CLE: ${{ secrets.CLE_SIGNATURE }}
+        run: |
+          test -n "$CLE" || { echo "::error::Le secret CLE_SIGNATURE manque dans l'environnement publication"; exit 1; }
+          K="$RUNNER_TEMP/cle"; mkdir -p "$K" vide; trap 'rm -rf "$K"' EXIT
+          (umask 077; printf '%s' "$CLE" > "$K/prive.xml")
+          gh release download --pattern manifest.txt --pattern manifest.sig --dir precedent
+          cp precedent/manifest.txt "$K/derniere.txt"; cp precedent/manifest.sig "$K/derniere.sig"
+          mono pret/Cryonix.exe --signer "$K/prive.xml" "$PWD/sortie" "$PWD/vide" "@$PWD/pret/titre.txt" || { cat sortie/erreur.txt; exit 1; }
+          cat "sortie/v$VERSION/manifest.txt"
+      - name: Publier
+        run: |
+          gh release create "v$VERSION" "sortie/v$VERSION"/* --target "$GITHUB_SHA" --latest \
+            --title "Cryonix $VERSION : $(cat pret/titre.txt)" --notes-file pret/description.md

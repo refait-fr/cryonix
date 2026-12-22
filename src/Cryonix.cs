@@ -51,7 +51,14 @@ namespace Cryonix
             {
                 Directory.CreateDirectory(outDir);
                 if (File.Exists(trouble)) File.Delete(trouble);
-                Updater.Publish(root, Application.ExecutablePath, keyFile, outDir, notes);
+                // "@fichier" : la phrase vient d'un fichier, les accents passent mieux.
+                if (notes.StartsWith("@")) notes = File.ReadAllText(notes.Substring(1), Encoding.UTF8).Trim();
+                string dir = Updater.Publish(root, Application.ExecutablePath, keyFile, outDir, notes);
+                if (!Updater.Verify(File.ReadAllBytes(Path.Combine(dir, "manifest.txt")), File.ReadAllText(Path.Combine(dir, "manifest.sig")), Updater.PublicKey))
+                {
+                    File.Delete(Path.Combine(outDir, "version.txt"));
+                    throw new InvalidDataException("ce n'est pas la cle de Cryonix : personne n'accepterait cette version");
+                }
                 return 0;
             }
             catch (Exception x)
@@ -2469,6 +2476,17 @@ namespace Cryonix
                     Manifest.Item eng = m2.Files.Find(delegate(Manifest.Item f) { return f.Name == "vodka-081.exe"; });
                     Is(!m2.Shaders && eng.From == "2.6.0" && !File.Exists(Path.Combine(pub2, "vodka-081.exe")) && File.Exists(Path.Combine(pub2, "Cryonix.exe")), "moteur inchange : pas renvoye, pas de shaders");
                     put(pub2, "2.6.1");
+                    // depuis GitHub : pas de moteur sur place, manifeste precedent verifie
+                    string gitKey = Path.Combine(up, "cle-git"), gitRoot = Path.Combine(up, "git-vide"); Directory.CreateDirectory(gitKey); Directory.CreateDirectory(gitRoot);
+                    string gitKeyFile = Path.Combine(gitKey, "prive.xml"); File.WriteAllText(gitKeyFile, priv);
+                    File.Copy(Path.Combine(pub2, "manifest.txt"), Path.Combine(gitKey, "derniere.txt")); File.Copy(Path.Combine(pub2, "manifest.sig"), Path.Combine(gitKey, "derniere.sig"));
+                    string gitOut = Updater.Publish(gitRoot, riSelf, gitKeyFile, Path.Combine(up, "git-out"), "", "2.6.2");
+                    Manifest m3 = Manifest.Parse(File.ReadAllText(Path.Combine(gitOut, "manifest.txt")));
+                    Is(m3.Files.Count == 3 && !m3.Shaders && m3.Files.FindAll(delegate(Manifest.Item f) { return f.From == "2.6.0"; }).Count == 2, "GitHub garde les moteurs deja publies");
+                    File.AppendAllText(Path.Combine(gitKey, "derniere.txt"), "# faux");
+                    bool badLast = false;
+                    try { Updater.Publish(gitRoot, riSelf, gitKeyFile, Path.Combine(up, "git-out"), "", "2.6.3"); } catch (InvalidDataException) { badLast = true; }
+                    Is(badLast, "refuse un manifeste precedent mal signe");
                     var u2 = new Updater(pote2, poSelf); u2.Base = u.Base; u2.Key = pub; u2.Mine = "2.5.0";
                     Is(u2.Check() && u2.Install() == null && File.ReadAllText(poSelf) == "cryonix 2.6.1" && File.ReadAllText(Path.Combine(pote2, "vodka-081.exe")) == "moteur A", "un pote en retard recupere le moteur de la version d'avant");
                     bool refused = false;

@@ -2,6 +2,7 @@
 setlocal EnableExtensions EnableDelayedExpansion
 cd /d "%~dp0"
 title Cryonix - publier une mise a jour
+chcp 65001 >nul
 set "REPO=refait-fr/cryonix"
 set "KEY=%~dp0cle-mises-a-jour\prive.xml"
 set "NEW=%~dp0nouvelle-version\Cryonix.exe"
@@ -29,13 +30,16 @@ if errorlevel 1 set "WHY=Connexion a GitHub impossible" & goto :fail
 
 :sign
 echo.
-set "NOTES="
-set /p "NOTES=Ce qui change, en une phrase : "
-if defined NOTES set "NOTES=!NOTES:"='!"
-if not defined NOTES set "NOTES=Petites ameliorations"
+set "TXT=%~dp0nouvelle-version\titre.txt"
+set "DESC=%~dp0nouvelle-version\description.md"
+if not exist "!TXT!" set "WHY=nouvelle-version\titre.txt est absent" & goto :fail
+if not exist "!DESC!" set "WHY=nouvelle-version\description.md est absent" & goto :fail
+set "TITLE="
+for /f "usebackq delims=" %%T in ("!TXT!") do if not defined TITLE set "TITLE=%%T"
+echo Titre : !TITLE!
 echo Signature...
 if exist "!OUT!\version.txt" del "!OUT!\version.txt"
-start "" /wait "!NEW!" --signer "!KEY!" "!OUT!" "%~dp0app" "!NOTES!"
+start "" /wait "!NEW!" --signer "!KEY!" "!OUT!" "%~dp0app" "@!TXT!"
 if not exist "!OUT!\version.txt" (
   set "WHY=La signature a echoue"
   if exist "!OUT!\erreur.txt" type "!OUT!\erreur.txt"
@@ -66,7 +70,7 @@ choice /c ON /m "Publier"
 if errorlevel 2 set "WHY=Annule, rien n'a ete publie" & goto :fail
 set "FILES="
 for %%F in ("!DIR!\*") do set "FILES=!FILES! "%%~fF""
-"!GH!" release create "v!V!" !FILES! --repo %REPO% --target main --title "Cryonix !V!" --notes "!NOTES!" --latest
+"!GH!" release create "v!V!" !FILES! --repo %REPO% --target main --title "Cryonix !V! : !TITLE!" --notes-file "!DESC!" --latest
 if errorlevel 1 set "WHY=GitHub a refuse la publication. Regarde le message au-dessus" & goto :fail
 copy /y "!OUT!\derniere.txt" "%~dp0cle-mises-a-jour\derniere.txt" >nul
 echo.

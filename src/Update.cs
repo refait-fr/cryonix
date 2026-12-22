@@ -257,6 +257,9 @@ namespace Cryonix
         {
             string keyDir = Path.GetDirectoryName(keyFile), last = Path.Combine(keyDir, "derniere.txt");
             var before = new Dictionary<string, Manifest.Item>();
+            // Sur GitHub, le manifeste precedent vient du reseau : il est verifie avant de servir.
+            string lastSig = Path.Combine(keyDir, "derniere.sig");
+            if (File.Exists(lastSig) && !Verify(File.ReadAllBytes(last), File.ReadAllText(lastSig), File.ReadAllText(keyFile))) throw new InvalidDataException("le manifeste precedent est mal signe");
             if (File.Exists(last))
                 foreach (Manifest.Item f in Manifest.Parse(File.ReadAllText(last)).Files) before[f.Name] = f;
             var m = new Manifest { Version = version ?? Engine.Version, Notes = notes ?? "" };
@@ -266,9 +269,10 @@ namespace Cryonix
             foreach (string name in Manifest.Allowed)
             {
                 string file = name == "Cryonix.exe" ? self : Path.Combine(root, name);
-                if (!File.Exists(file)) continue;
-                var item = new Manifest.Item { Name = name, Sha = Sha(file), Size = new FileInfo(file).Length, From = m.Version };
                 Manifest.Item old;
+                // Moteur absent (publication depuis GitHub) : on garde celui deja publie.
+                if (!File.Exists(file)) { if (before.TryGetValue(name, out old)) m.Files.Add(old); continue; }
+                var item = new Manifest.Item { Name = name, Sha = Sha(file), Size = new FileInfo(file).Length, From = m.Version };
                 // Un moteur deja publie et inchange n'est pas renvoye : on pointe vers la version qui l'a.
                 if (name != "Cryonix.exe" && before.TryGetValue(name, out old) && old.Sha == item.Sha && Compare(old.From, m.Version) < 0) item.From = old.From;
                 else
