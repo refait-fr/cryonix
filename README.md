@@ -17,6 +17,7 @@ Cryonix lit `manifest.txt` et `manifest.sig` de la dernière version publiée ic
 ## Crédits
 - Vodka, skuza et contributeurs : https://github.com/skuza-oss/vodka
 - AURA 1.0.3, nogueiraaaabb : https://github.com/nogueiraaaabb/aura
+- larp-more-better v0.8.1 (générateur d'images MVFG) : https://github.com/larp-more-better/larp-more-better
 - PengVIn, VIctory (Marvisak), larp, Larp-Fall (Fall3D2) : voir le README du code source du moteur.
 - Polices : Sofia Sans (The Sofia Sans Project Authors), licence [SIL OFL 1.1](https://scripts.sil.org/OFL).
 

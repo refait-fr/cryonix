@@ -9,6 +9,7 @@ de la version sur GitHub, et le titre s'affiche dans Cryonix quand la mise à jo
 - Routes et sols plus nets de loin grâce au filtrage 16x. Il se coupe dans Réglages > Image.
 - Les détails automatiques réagissent plus vite quand les FPS chutent d'un coup.
 - Profil RTX : décor, foule et circulation complets en Équilibré, avec un détail automatique réglé pour rester vers 30 FPS avant le ×2.
+- À l'essai, coupé d'abord : un générateur d'images ×2 plus léger, repris de larp-more-better. F4 en jeu pour comparer.
 - Au premier lancement, une partie des shaders est refaite. C'est long, une seule fois.
 
 ## 2.6.2 : Publication automatique et lancement corrigé

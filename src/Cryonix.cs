@@ -362,6 +362,28 @@ namespace Cryonix
         public bool AutoUpdate = true;
         /// 0.9.0 : filtrage anisotrope 16x, pour les routes et les sols vus de biais.
         public bool Aniso = true;
+        /// Essai : les images du x2 faites par MVFG (larp-more-better) a la place du FSR. Se change pendant le jeu avec F4.
+        public bool LightFg;
+        public string FgFile { get { return Path.Combine(Shots, "generateur.ini"); } }
+        /// Seulement ou le x2 vient du FSR, et avec un moteur qui connait le reglage.
+        public bool CanLightFg
+        {
+            get
+            {
+                string arch = Pc.Arch(Card);
+                return In90 && FrameGen && !(Rtx && (InInt8 || arch == "ada" || arch == "blackwell")) && Knows(Exe090, "LARP_FG_PICK_FILE");
+            }
+        }
+        public void TellFg()
+        {
+            try
+            {
+                Directory.CreateDirectory(Shots);
+                File.WriteAllText(FgFile, "generator = " + (LightFg ? "mvfg" : "fsr") + "\n");
+            }
+            catch (IOException) { }
+            catch (UnauthorizedAccessException) { }
+        }
         /// Essai : un lecteur de textures de plus sur un processeur de 12 threads ou moins.
         public bool Loader3;
         public bool Animate = true, Sounds = true;
@@ -393,6 +415,7 @@ namespace Cryonix
             Discord = ini.Get("discord", "off") == "on" && DiscordId.Length > 0;
             Quick = ini.Get("lancement_rapide", "off") == "on";
             AutoUpdate = ini.Get("maj_auto", "on") == "on";
+            LightFg = ini.Get("images_legeres", "off") == "on";
             Loader3 = ini.Get("lecteur_de_plus", "off") == "on";
             Aniso = ini.Get("filtrage_16x", "on") == "on";
             DiscordMission = ini.Get("discord_mission", "off") == "on";
@@ -607,6 +630,7 @@ namespace Cryonix
             ini.Set("cryonix", "discord_id", DiscordId);
             ini.Set("cryonix", "lancement_rapide", Quick ? "on" : "off");
             ini.Set("cryonix", "maj_auto", AutoUpdate ? "on" : "off");
+            ini.Set("cryonix", "images_legeres", LightFg ? "on" : "off");
             ini.Set("cryonix", "lecteur_de_plus", Loader3 ? "on" : "off");
             ini.Set("cryonix", "filtrage_16x", Aniso ? "on" : "off");
             ini.Set("cryonix", "discord_mission", DiscordMission ? "on" : "off");
@@ -660,6 +684,7 @@ namespace Cryonix
             if (InNext) KeepData(In90 ? "-avant-090" : "-avant-081");
             if (In90) { Unpack90(); WarmCache(); }
             if (CanClearAir) TellAir(0);
+            if (CanLightFg) TellFg();
             var want = new FileInfo(InNext ? NextExe : InLab ? LabExe : Sharp && HasTrial ? Trial : Stable);
             var now = new FileInfo(Exe);
             if (!now.Exists || now.Length != want.Length || now.LastWriteTimeUtc != want.LastWriteTimeUtc) File.Copy(want.FullName, Exe, true);
@@ -824,6 +849,7 @@ namespace Cryonix
                 env["LARP_HAZE_LIST"] = Path.Combine(Root, "logs", "programmes.txt");
             }
             if (CanClearAir) env["LARP_LAMP_AIR_FILE"] = AirFile;
+            if (CanLightFg) env["LARP_FG_PICK_FILE"] = FgFile;
             env["LARP_RT"] = "hardware";
             env["LARP_ULTRAWIDE"] = "0";
             env["LARP_LAZY_PIPELINES"] = Quick ? "1" : "0";
@@ -1924,6 +1950,8 @@ namespace Cryonix
                 if (on) RegisterHotKey(Handle, 1, 0x4000, MarkKey); else UnregisterHotKey(Handle, 1);
                 // F3 : le test de la fumee, ou la fumee enlevee et remise pour comparer.
                 if (on && (engine.InLab || engine.CanClearAir)) RegisterHotKey(Handle, 2, 0x4000, HazeKey); else UnregisterHotKey(Handle, 2);
+                // F4 : les images du x2, FSR ou MVFG, pour comparer au meme endroit.
+                if (on && engine.CanLightFg) RegisterHotKey(Handle, 3, 0x4000, 0x73); else UnregisterHotKey(Handle, 3);
             }
             catch (Exception) { }
             if (!on && haze != null) haze.Stop();
@@ -1978,8 +2006,18 @@ namespace Cryonix
 
         protected override void WndProc(ref Message m)
         {
-            if (m.Msg == 0x0312 && Playing) { if (m.WParam.ToInt32() != 2) Mark(); else if (engine.InLab) TestHaze(); else FlipAir(); }
+            if (m.Msg == 0x0312 && Playing) { int key = m.WParam.ToInt32(); if (key == 3) FlipFg(); else if (key != 2) Mark(); else if (engine.InLab) TestHaze(); else FlipAir(); }
             base.WndProc(ref m);
+        }
+
+        void FlipFg()
+        {
+            engine.LightFg = !engine.LightFg;
+            engine.TellFg();
+            engine.Save();
+            lock (logLock) { if (log != null) log.WriteLine("CRYONIX images x2 " + (engine.LightFg ? "mvfg " : "fsr ") + DateTime.UtcNow.ToString("s", CultureInfo.InvariantCulture) + "Z"); }
+            Sound.Play(engine.LightFg ? "oui" : "non");
+            Invalidate();
         }
 
         void FlipAir()
@@ -2768,6 +2806,15 @@ namespace Cryonix
                 pick.Aniso = true;
                 pick.Save();
                 Is(new Engine(app).Trial90, "retient la 0.9.0");
+                Is(!pick.CanLightFg && !pick.Command(false).EnvironmentVariables.ContainsKey("LARP_FG_PICK_FILE"), "MVFG : rien pour un moteur qui ne le connait pas");
+                string engine90 = says("vodka-090.exe");
+                File.WriteAllText(Path.Combine(app, "vodka-090.exe"), "x LARP_FG_PICK_FILE y");
+                pick.LightFg = true; pick.UseEngine(); pick.Save();
+                Is(pick.CanLightFg && File.ReadAllText(pick.FgFile) == "generator = mvfg\n" && pick.Command(false).EnvironmentVariables["LARP_FG_PICK_FILE"] == pick.FgFile
+                    && !pick.Command(true).EnvironmentVariables.ContainsKey("LARP_FG_PICK_FILE") && new Engine(app).LightFg, "MVFG : choisi, retenu, et dit au moteur");
+                pick.LightFg = false; pick.TellFg();
+                Is(File.ReadAllText(pick.FgFile) == "generator = fsr\n", "MVFG : retour au FSR");
+                File.WriteAllText(Path.Combine(app, "vodka-090.exe"), engine90);
                 pick.Trial90 = false; pick.UseEngine();
                 Is(says("vodka.exe") == "moteur 081" && pick.Cache.EndsWith("cache-081") && pick.Command(false).EnvironmentVariables["LARP_SHADER_REPLACE"].EndsWith("shader-replace"), "retour a la 0.8.1 en un clic");
                 pick.Next = false; pick.UseEngine(); pick.Save();
