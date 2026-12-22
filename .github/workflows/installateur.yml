@@ -1,0 +1,53 @@
+# Essaie l'installateur sur un vrai Windows : installation neuve, puis relance sans rien perdre.
+name: Tester l'installateur
+on:
+  push:
+    branches: [main]
+    paths: ['INSTALLER-CRYONIX.cmd', '.github/workflows/installateur.yml']
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  essai:
+    runs-on: windows-latest
+    env:
+      CRYONIX_AUTO: '1'
+      CRYONIX_DEST: 'C:\Essai Cryonix\Vodka'
+      CRYONIX_JEU: 'C:\Faux jeu é'
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: Faux dossier de jeu
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory 'C:\Faux jeu é\sous\GTA6' | Out-Null
+          New-Item 'C:\Faux jeu é\sous\GTA6\game_scarlett_master.exe' | Out-Null
+      - name: Installation neuve
+        shell: cmd
+        run: call INSTALLER-CRYONIX.cmd
+      - name: Verifier
+        shell: pwsh
+        run: |
+          $d = $env:CRYONIX_DEST
+          foreach ($f in 'vodka.exe','vodka-081.exe','vodka-stable.exe','Cryonix.exe','SDL3.dll','vodka-portable.txt','cryonix.ini','dlss\nvngx_dlss.dll','streamline\sl.interposer.dll','fsr\amd_fidelityfx_framegeneration_dx12.dll','xess\libxess.dll','D3D12\D3D12Core.dll') { if (-not (Test-Path (Join-Path $d $f))) { throw "manque $f" } }
+          if ((Get-ChildItem "$d\shader-replace").Count -lt 100) { throw 'shader-replace incomplet' }
+          $t = [IO.File]::ReadAllText("$d\cryonix.ini"); $t
+          if ($t -notmatch 'game_dir = C:\\Faux jeu é\\sous\\GTA6') { throw 'game_dir faux' }
+          if (-not (Test-Path (Join-Path ([Environment]::GetFolderPath('Desktop')) 'Cryonix.lnk'))) { throw 'pas de raccourci' }
+          $p = Start-Process "$d\Cryonix.exe" -ArgumentList '--selftest' -Wait -PassThru; "selftest $($p.ExitCode)"
+          if ($p.ExitCode -ne 0) { throw 'selftest' }
+          Add-Content "$d\cryonix.ini" "discord_id = 42"
+          New-Item -ItemType Directory "$d\data" -Force | Out-Null; Set-Content "$d\data\partie.txt" 'ma partie'
+          Set-Content "$d\Cryonix.exe" 'casse'
+      - name: Relance
+        shell: cmd
+        run: call INSTALLER-CRYONIX.cmd
+      - name: Rien de perdu, fichier casse repare
+        shell: pwsh
+        run: |
+          $d = $env:CRYONIX_DEST
+          if ([IO.File]::ReadAllText("$d\cryonix.ini") -notmatch 'discord_id = 42') { throw 'reglages perdus' }
+          if (-not (Test-Path "$d\data\partie.txt")) { throw 'partie perdue' }
+          if ((Get-Item "$d\Cryonix.exe").Length -lt 1MB) { throw 'Cryonix non repare' }
+          'tout est bon'
