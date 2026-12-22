@@ -37,7 +37,8 @@ namespace Cryonix
             string here = Path.GetDirectoryName(self), app = Path.Combine(here, "app");
             if (File.Exists(Path.Combine(here, "vodka.exe")) || !File.Exists(Path.Combine(app, "vodka.exe"))) return null;
             string target = Path.Combine(app, "Cryonix.exe");
-            if (!File.Exists(target) || !Same(self, target)) File.Copy(self, target, true);
+            // Celui de "app" se met a jour tout seul : ne jamais le remplacer, il est peut-etre plus recent.
+            if (!File.Exists(target)) File.Copy(self, target);
             return target;
         }
 
@@ -58,14 +59,6 @@ namespace Cryonix
                 try { File.WriteAllText(trouble, x.Message); } catch (Exception) { }
                 return 1;
             }
-        }
-
-        static bool Same(string a, string b)
-        {
-            byte[] x = File.ReadAllBytes(a), y = File.ReadAllBytes(b);
-            if (x.Length != y.Length) return false;
-            for (int i = 0; i < x.Length; i++) if (x[i] != y[i]) return false;
-            return true;
         }
 
         [STAThread]
@@ -342,7 +335,7 @@ namespace Cryonix
 
     sealed class Engine
     {
-        public const string Version = "2.6.1";
+        public const string Version = "2.6.2";
         public const string GameExe = "game_scarlett_master.exe";
         const string Title = "7952987A";
 
@@ -2568,7 +2561,9 @@ namespace Cryonix
                 File.WriteAllText(Path.Combine(app, "vodka.exe"), "ancien");
                 string loose = Path.Combine(root, "kit", "Cryonix.exe"), placed = Path.Combine(app, "Cryonix.exe");
                 File.WriteAllText(loose, "1.1"); File.WriteAllText(placed, "1.0");
-                Is(Program.Place(loose) == placed && File.ReadAllText(placed) == "1.1" && Program.Place(placed) == null, "se pose a cote du moteur");
+                Is(Program.Place(loose) == placed && File.ReadAllText(placed) == "1.0" && Program.Place(placed) == null, "ne remplace pas le Cryonix deja en place");
+                File.Delete(placed);
+                Is(Program.Place(loose) == placed && File.ReadAllText(placed) == "1.1", "se pose a cote du moteur");
                 var kit = new Builder(app + Path.DirectorySeparatorChar);
                 File.SetLastWriteTimeUtc(Path.Combine(code, "a.rs"), DateTime.UtcNow.AddHours(-1));
                 Is(!kit.Pending(), "moteur a jour");
