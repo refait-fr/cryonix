@@ -17,15 +17,15 @@ namespace Cryonix
 {
     static class Ink
     {
-        public static readonly Color Back = Color.FromArgb(4, 16, 28);
-        public static readonly Color Text = Color.FromArgb(238, 248, 252);
-        public static readonly Color Muted = Color.FromArgb(176, 204, 218);
-        public static readonly Color Faint = Color.FromArgb(124, 158, 176);
+        public static readonly Color Back = Color.FromArgb(6, 14, 22);
+        public static readonly Color Text = Color.FromArgb(240, 247, 251);
+        public static readonly Color Muted = Color.FromArgb(158, 182, 196);
+        public static readonly Color Faint = Color.FromArgb(110, 136, 152);
         public static readonly Color Ice = Color.FromArgb(159, 227, 245);
         /// La lumiere prise dans la glace : ce qui est allume, ce qui demande l'attention.
         public static readonly Color Ember = Color.FromArgb(255, 188, 116);
-        public static readonly Color Deep = Color.FromArgb(5, 24, 38);
-        public static Color Night(int a) { return Color.FromArgb(a, 3, 14, 25); }
+        public static readonly Color Deep = Color.FromArgb(4, 22, 34);
+        public static Color Night(int a) { return Color.FromArgb(a, 6, 14, 22); }
         public static Color Edge(int a) { return Color.FromArgb(a, 190, 232, 246); }
 
         // Les polices sont dans l'exe. Si Windows les refuse, Segoe UI prend la place.
@@ -112,6 +112,15 @@ namespace Cryonix
             return p;
         }
 
+        /// Une plaque penchee, aux coins adoucis : ou on est, ce qui est choisi, et Jouer.
+        public static GraphicsPath Slope(RectangleF r)
+        {
+            GraphicsPath p = Round(r, 9);
+            // Penchee autour de son milieu, comme celles de Vodka.
+            using (var m = new Matrix(1, 0, -.21f, 1, .21f * (r.Y + r.Height / 2), 0)) p.Transform(m);
+            return p;
+        }
+
         /// Un cristal debout : le repere de tout ce qui est choisi.
         public static PointF[] Shard(float x, float y, float w, float h)
         {
@@ -144,8 +153,7 @@ namespace Cryonix
 
     sealed partial class MainForm
     {
-        const int W = 1200, H = 720, Rail = 212, Near = Rail + 44;
-        static readonly RectangleF Sheet = new RectangleF(Rail + 24, 64, W - Rail - 48, H - 88);
+        const int W = 1200, H = 720, Near = 56, Top = 78, Scene = 300;
 
         [DllImport("dwmapi.dll")] static extern int DwmSetWindowAttribute(IntPtr window, int what, ref int value, int size);
         protected override CreateParams CreateParams { get { CreateParams p = base.CreateParams; p.ClassStyle |= 0x20000; return p; } }
@@ -159,12 +167,12 @@ namespace Cryonix
         // ------------------------------------------------- neige et lumiere
 
         struct Snow { public float X, Y, R, V, S; }
-        readonly Snow[] flakes = new Snow[60];
+        readonly Snow[] flakes = new Snow[26];
         readonly Random random = new Random();
         Snow Flake(bool anywhere)
         {
             var f = new Snow();
-            f.X = Rail + (float)random.NextDouble() * (W - Rail + 80);
+            f.X = Scene + 180 + (float)random.NextDouble() * (W - Scene - 100);
             f.Y = anywhere ? (float)random.NextDouble() * H : -6;
             f.R = 0.6f + (float)Math.Pow(random.NextDouble(), 4) * 2.4f;
             f.V = 0.22f + f.R * 0.40f;
@@ -221,7 +229,7 @@ namespace Cryonix
                 flakes[i].S += 0.02f;
                 flakes[i].Y += flakes[i].V;
                 flakes[i].X -= 0.20f + (float)Math.Sin(flakes[i].S) * 0.22f;
-                if (flakes[i].Y > H + 6 || flakes[i].X < Rail - 6) flakes[i] = Flake(false);
+                if (flakes[i].Y > H + 6 || flakes[i].X < Scene + 140) flakes[i] = Flake(false);
             }
             return true;
         }
@@ -231,13 +239,15 @@ namespace Cryonix
             if (page == to && (opened == null || to != "sessions")) return;
             if (opened != null) { opened = null; arrival = engine.Animate ? 0 : 1; }
             page = to;
+            asked = null; swapped = "";
+            if (to == "saves") Gather();
             if (to == "pc" && (checks == null || (DateTime.Now - checkedAt).TotalSeconds > 60)) Examine();
             Sound.Play("page");
         }
 
         // ------------------------------------------------------- matieres
 
-        Bitmap cold, cold2, warm, calm, frost, slab, slabLit, layer;
+        Bitmap cold, cold2, warm, slab, slabLit, layer;
 
         Bitmap Art(string name, int w, int h)
         {
@@ -253,13 +263,16 @@ namespace Cryonix
             return b;
         }
 
+        /// La scene sort du noir a droite et s'y fond de tous les cotes : le reste de la fenetre est uni.
         void Shade(Bitmap b)
         {
             using (Graphics g = Graphics.FromImage(b))
             {
                 g.ScaleTransform(scale, scale);
-                Fade(g, new RectangleF(Rail, 0, 560, H), 0f, 150, 0);
-                Fade(g, new RectangleF(0, 430, W, H - 430), 90f, 0, 215);
+                Fade(g, new RectangleF(Scene, 0, 470, H), 0f, 255, 0);
+                Fade(g, new RectangleF(Scene, 0, W - Scene, 190), 90f, 235, 0);
+                Fade(g, new RectangleF(Scene, 330, W - Scene, 259), 90f, 0, 255);
+                using (var solid = new SolidBrush(Ink.Back)) { g.FillRectangle(solid, -1, -1, Scene + 2, H + 2); g.FillRectangle(solid, -1, 588, W + 2, H); }
             }
         }
 
@@ -273,36 +286,12 @@ namespace Cryonix
         {
             if (cold != null) return;
             int w = ClientSize.Width, h = ClientSize.Height;
-            calm = Art("froid.jpg", w, h);
-            // Le givre : la scene reduite a presque rien puis agrandie, donc floue pour un cout nul.
-            using (var tiny = new Bitmap(40, 24, PixelFormat.Format32bppPArgb))
-            using (var mid = new Bitmap(160, 96, PixelFormat.Format32bppPArgb))
-            {
-                Shrink(calm, mid); Shrink(mid, tiny); Shrink(tiny, mid);
-                frost = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-                Shrink(mid, frost);
-            }
-            cold = (Bitmap)calm.Clone(); Shade(cold);
+            cold = Art("froid.jpg", w, h); Shade(cold);
             cold2 = Art("aurore.jpg", w, h); Shade(cold2);
             warm = Art("chaud.jpg", w, h); Shade(warm);
-            using (Graphics g = Graphics.FromImage(calm)) using (var b = new SolidBrush(Ink.Night(120))) g.FillRectangle(b, 0, 0, w, h);
-            foreach (Bitmap b in new[] { cold, cold2, warm, calm })
-                using (Graphics g = Graphics.FromImage(b)) { g.ScaleTransform(scale, scale); g.SmoothingMode = SmoothingMode.AntiAlias; Wall(g); }
             layer = new Bitmap(w, h, PixelFormat.Format32bppPArgb);
-            slab = Art("bouton.jpg", (int)(300 * scale), (int)(92 * scale));
-            slabLit = Art("bouton-chaud.jpg", (int)(300 * scale), (int)(92 * scale));
-        }
-
-        static void Shrink(Bitmap from, Bitmap to)
-        {
-            using (Graphics g = Graphics.FromImage(to))
-            using (var a = new ImageAttributes())
-            {
-                g.InterpolationMode = InterpolationMode.HighQualityBicubic;
-                g.PixelOffsetMode = PixelOffsetMode.HighQuality;
-                a.SetWrapMode(WrapMode.TileFlipXY);
-                g.DrawImage(from, new Rectangle(0, 0, to.Width, to.Height), 0, 0, from.Width, from.Height, GraphicsUnit.Pixel, a);
-            }
+            slab = Art("bouton.jpg", (int)(PlayW * scale), (int)(PlayH * scale));
+            slabLit = Art("bouton-chaud.jpg", (int)(PlayW * scale), (int)(PlayH * scale));
         }
 
         /// Une image avec une transparence : la lumiere qui monte dans la glace.
@@ -315,15 +304,6 @@ namespace Cryonix
                 a.SetColorMatrix(m);
                 g.DrawImage(b, Rectangle.Round(to), from.X, from.Y, from.Width, from.Height, GraphicsUnit.Pixel, a);
             }
-        }
-
-        /// Un panneau de verre givre : on devine la scene derriere.
-        void Pane(Graphics g, GraphicsPath shape, int tint, bool edge)
-        {
-            using (var b = new TextureBrush(frost)) { b.ScaleTransform(1 / scale, 1 / scale); g.FillPath(b, shape); }
-            RectangleF r = shape.GetBounds();
-            using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2), Color.FromArgb(tint, 8, 34, 52), Color.FromArgb(Math.Min(255, tint + 40), 3, 16, 28), 90f)) g.FillPath(b, shape);
-            if (edge) using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2), Ink.Edge(120), Ink.Edge(24), 70f)) using (var p = new Pen(b, 1f)) g.DrawPath(p, shape);
         }
 
         // ------------------------------------------------------- ecriture
@@ -413,17 +393,17 @@ namespace Cryonix
             Materials();
             bool home = page == "play";
             if (seen != page) { seen = page; arrival = engine.Animate ? 0 : 1; }
-            g.DrawImageUnscaled(!home ? calm : ember >= 1 ? warm : cold, 0, 0);
+            if (home) g.DrawImageUnscaled(ember >= 1 ? warm : cold, 0, 0); else g.Clear(Ink.Back);
             if (home && ember < 1)
             {
                 // L'aurore glisse lentement d'une forme a l'autre ; seul le ciel est melange.
                 float sky = .5f - .5f * (float)Math.Cos(night);
                 // Des pixels entiers : sinon l'image serait reechantillonnee, donc floue.
-                int wall = (int)Math.Ceiling((Rail + 1) * scale), low = (int)(480 * scale);
+                int wall = (int)Math.Ceiling(Scene * scale), low = (int)(480 * scale);
                 var up = new RectangleF(wall, 0, cold.Width - wall, low);
                 if (sky > .01f) Blend(g, cold2, up, up, sky);
                 // Seule la grappe et son reflet s'allument : inutile de melanger toute la fenetre.
-                var r = new RectangleF(wall, 0, warm.Width - wall, warm.Height);
+                var r = new RectangleF(wall, 0, warm.Width - wall, (int)(590 * scale));
                 if (ember > 0) Blend(g, warm, r, r, ember * ember * (3 - 2 * ember));
             }
             g.ScaleTransform(scale, scale);
@@ -437,24 +417,24 @@ namespace Cryonix
                 {
                     // Au lancement, la lumiere deborde de la glace.
                     float k = Smooth(1 - burst), w = 300 + 900 * k;
-                    p.AddEllipse(890 - w, 500 - w * .75f, w * 2, w * 1.5f);
-                    using (var b = new PathGradientBrush(p)) { b.CenterColor = Color.FromArgb((int)(210 * burst * burst), 255, 226, 184); b.SurroundColors = new[] { Color.FromArgb(0, 255, 180, 110) }; g.SetClip(new RectangleF(Rail, 0, W - Rail, H)); g.FillPath(b, p); g.ResetClip(); }
+                    p.AddEllipse(900 - w, 420 - w * .75f, w * 2, w * 1.5f);
+                    using (var b = new PathGradientBrush(p)) { b.CenterColor = Color.FromArgb((int)(210 * burst * burst), 255, 226, 184); b.SurroundColors = new[] { Color.FromArgb(0, 255, 180, 110) }; g.SetClip(new RectangleF(0, Top, W, H - Top)); g.FillPath(b, p); g.ResetClip(); }
                 }
-            Side(g);
+            Header(g);
             float seenBy = Smooth(arrival * 1.9f);
             if (seenBy < 1)
             {
                 // La page arrive en glissant : elle est dessinee a part, puis posee avec sa transparence.
-                using (Graphics l = Graphics.FromImage(layer)) { l.Clear(Color.Transparent); l.ScaleTransform(scale, scale); Crisp(l); Body(l); }
-                int slide = (int)((1 - seenBy) * 26 * scale), from = (int)Math.Ceiling((Rail + 2) * scale);
+                using (Graphics l = Graphics.FromImage(layer)) { l.Clear(home ? Color.Transparent : Color.FromArgb(0, Ink.Back)); l.ScaleTransform(scale, scale); Crisp(l); Body(l); }
+                int slide = (int)((1 - seenBy) * 18 * scale), from = (int)Math.Ceiling((Top + 1) * scale);
                 g.ResetTransform();
-                var r = new RectangleF(from, 0, layer.Width - from, layer.Height);
-                Blend(g, layer, new RectangleF(from + slide, 0, r.Width, r.Height), r, seenBy);
+                var r = new RectangleF(0, from, layer.Width, layer.Height - from);
+                Blend(g, layer, new RectangleF(slide, from, r.Width, r.Height), r, seenBy);
                 g.ScaleTransform(scale, scale);
             }
             else Body(g);
-            WindowButton(g, "min", W - 92, delegate { WindowState = FormWindowState.Minimized; });
-            WindowButton(g, "close", W - 50, delegate { Close(); });
+            WindowButton(g, "min", W - 94, delegate { WindowState = FormWindowState.Minimized; });
+            WindowButton(g, "close", W - 54, delegate { Close(); });
         }
 
         static void Crisp(Graphics g) { g.SmoothingMode = SmoothingMode.AntiAlias; g.TextRenderingHint = TextRenderingHint.AntiAlias; }
@@ -462,12 +442,11 @@ namespace Cryonix
         void Body(Graphics g)
         {
             if (page == "play") { if (Playing) Live(g); else Home(g); Deck(g); return; }
-            using (GraphicsPath p = Ink.Slab(Sheet, 26)) Pane(g, p, 150, true);
             if (page == "game") Game(g);
+            else if (page == "saves") SavesPage(g);
             else if (page == "sessions") Sessions(g);
             else if (page == "pc") Health(g);
-            else if (page == "settings") Settings(g);
-            else Credits(g);
+            else Settings(g);
         }
 
         static void Logo(Graphics g, float x, float y, float k)
@@ -478,43 +457,53 @@ namespace Cryonix
             using (var mid = new SolidBrush(Ink.Ice)) g.FillPolygon(mid, new[] { at(10, 12), at(20, 9), at(19, 28), at(10, 28) });
         }
 
-        /// Le mur de glace du menu, peint une fois dans chaque fond.
-        void Wall(Graphics g)
+        void Header(Graphics g)
         {
-            using (var p = new GraphicsPath()) { p.AddRectangle(new RectangleF(0, 0, Rail, H)); Pane(g, p, 120, false); }
-            using (var b = new LinearGradientBrush(new RectangleF(0, -1, 2, H + 2), Ink.Edge(110), Ink.Edge(20), 90f)) g.FillRectangle(b, Rail - 1, 0, 1, H);
+            Logo(g, Near, 22, 1.15f);
+            Title(g, "Cryonix", 32, Ink.Text, Near + 34, 20);
+            float x = Near + 176;
+            x = Door(g, "play", T.S("Jouer", "Play"), x);
+            x = Door(g, "saves", T.S("Sauvegardes", "Saves"), x);
+            x = Door(g, "game", T.S("Ma partie", "My game"), x);
+            x = Door(g, "sessions", "Sessions", x);
+            x = Door(g, "pc", T.S("Bilan", "Check"), x);
+            Door(g, "settings", T.S("Réglages", "Settings"), x);
+            Line(g, 0, Top, W, 26);
         }
 
-        void Side(Graphics g)
-        {
-            Logo(g, 32, 34, 1.15f);
-            Title(g, "Cryonix", 34, Ink.Text, 68, 31);
-            float y = 124;
-            y = Door(g, "play", T.S("Jouer", "Play"), y);
-            y = Door(g, "game", T.S("Ma partie", "My game"), y);
-            y = Door(g, "sessions", T.S("Sessions", "Sessions"), y);
-            y = Door(g, "pc", T.S("Bilan du PC", "PC check"), y);
-            Door(g, "settings", T.S("Réglages", "Settings"), y);
-            Door(g, "credits", T.S("Crédits", "Credits"), H - 76);
-        }
-
-        float Door(Graphics g, string id, string text, float y)
+        float Door(Graphics g, string id, string text, float x)
         {
             bool on = page == id;
             string tab = "tab:" + id;
-            var r = new RectangleF(16, y, Rail - 32, 44);
-            if (on)
-            {
-                float at = Go("shard", y, .30f);
-                using (GraphicsPath p = Ink.Round(new RectangleF(16, at, Rail - 32, 44), 8)) Fill(g, p, Ink.Edge(34));
-                using (var b = new SolidBrush(Ink.Ice)) g.FillPolygon(b, Ink.Shard(32, at + 11, 7, 22));
-            }
-            float over = Over(tab);
-            if (over > 0 && !on) using (GraphicsPath p = Ink.Round(r, 8)) Fill(g, p, Ink.Edge((int)(18 * over)));
-            Write(g, text, 18, on, on ? Ink.Text : Mix(Ink.Muted, Ink.Text, over), 54, y + 11);
+            Font f = Ink.Font(18, true);
+            float w = Wide(g, text, f);
+            var r = new RectangleF(x, 21, w + 36, 38);
+            if (on) using (GraphicsPath p = Ink.Slope(new RectangleF(Go("door", x, .34f), 21, Go("doorw", w + 36, .34f), 38))) Icy(g, p);
+            Centre(g, text, f, on ? Ink.Deep : Mix(Ink.Muted, Ink.Text, Over(tab)), r);
             Ring(g, tab, r);
             Put(tab, r, delegate { Turn(id); });
-            return y + 50;
+            return x + w + 40;
+        }
+
+        /// La glace eclairee : la seule matiere claire de la fenetre.
+        static void Icy(Graphics g, GraphicsPath p)
+        {
+            RectangleF r = p.GetBounds();
+            using (var b = new LinearGradientBrush(new RectangleF(r.X - 1, r.Y - 1, r.Width + 2, r.Height + 2), Color.FromArgb(205, 242, 251), Color.FromArgb(120, 200, 226), 60f)) g.FillPath(b, p);
+        }
+
+        /// Un bouton qui compte : une plaque penchee.
+        void Slope(Graphics g, string id, string text, RectangleF r, bool bright, Action click)
+        {
+            float over = Busy ? 0 : Over(id);
+            using (GraphicsPath p = Ink.Slope(r))
+            {
+                if (bright && !Busy) { Icy(g, p); if (over > 0) Fill(g, p, Color.FromArgb((int)(70 * over), 255, 255, 255)); }
+                else { Fill(g, p, Ink.Edge(20)); Stroke(g, p, Ink.Edge(60), 1f); }
+            }
+            Centre(g, text, Ink.Font(17, true), Busy ? Ink.Faint : bright ? Ink.Deep : Ink.Text, r);
+            Ring(g, id, r);
+            if (!Busy) Put(id, r, click);
         }
 
         static Color Mix(Color a, Color b, float t)
@@ -525,7 +514,7 @@ namespace Cryonix
 
         void WindowButton(Graphics g, string id, float x, Action click)
         {
-            var r = new RectangleF(x, 14, 38, 32);
+            var r = new RectangleF(x, 23, 38, 32);
             if (hot == id) using (GraphicsPath p = Ink.Round(r, 8)) Fill(g, p, Ink.Edge(48));
             using (var pen = new Pen(hot == id ? Ink.Text : Ink.Muted, 1.6f))
             {
@@ -543,16 +532,20 @@ namespace Cryonix
         {
             if (preparing || building)
             {
-                float low = Headline(g, building ? T.S("Moteur en cours", "Building engine") : T.S("Shaders en cours", "Building shaders"), Near, 88, 430);
+                float low = Headline(g, building ? T.S("Moteur en cours", "Building engine") : T.S("Shaders en cours", "Building shaders"), Near - 2, 128, 520);
                 Write(g, status, 18, false, Ink.Ice, Near, low + 14);
                 if (building && buildLine.Length > 0) Write(g, Cut(g, buildLine, Ink.Font(15, false), 460), 15, false, Ink.Muted, Near, low + 46);
                 return;
             }
             string mission = story.Current;
-            float y = Headline(g, mission.Length > 0 ? mission : T.S("Prêt à jouer", "Ready to play"), Near, 84, 430) + 20;
-            if (mission.Length > 0) Write(g, T.S("Ta dernière mission, sauvegardée ", "Your last mission, saved ") + When(story.Saved), 17, false, Ink.Ice, Near, y);
-            else Write(g, engine.SoftRt ? engine.Card.Replace("NVIDIA ", "") + T.S(", éclairage adapté", ", adapted lighting") : engine.Rtx ? engine.Card.Replace("NVIDIA ", "") + (engine.InInt8 ? ", DLSS INT8" : ", DLSS") : engine.Card, 17, false, Ink.Ice, Near, y);
-            y += 52;
+            float y = Headline(g, mission.Length > 0 ? mission : T.S("Prêt à jouer", "Ready to play"), Near - 2, 128, 520) + 18;
+            if (mission.Length > 0)
+            {
+                float to = Write(g, T.S("Sauvegardée ", "Saved ") + When(story.Saved), 17, false, Ink.Text, Near, y) + 18;
+                Link(g, "change", T.S("Changer", "Change"), to, y, delegate { Turn("saves"); });
+            }
+            else Write(g, engine.SoftRt ? engine.Card.Replace("NVIDIA ", "") + T.S(", éclairage adapté", ", adapted lighting") : engine.Rtx ? engine.Card.Replace("NVIDIA ", "") + (engine.InInt8 ? ", DLSS INT8" : ", DLSS") : engine.Card, 17, false, Ink.Text, Near, y);
+            y += 48;
             if (updateReady)
             {
                 Write(g, T.S("Une nouvelle version du moteur est prête.", "A new engine version is ready."), 17, true, Ink.Ember, Near, y);
@@ -571,6 +564,7 @@ namespace Cryonix
                 Small(g, "maj", updating ? T.S("Installation…", "Installing…") : T.S("Installer", "Install"), new RectangleF(Near, line + 31, 150, 38), InstallUpdate);
                 return;
             }
+            if (settled && mission.Length == 0 && vodkaSaves) { Link(g, "change", T.S("Reprendre ma partie de Vodka", "Continue my Vodka save"), Near, y, delegate { Turn("saves"); }); return; }
             if (!settled || history.All.Count == 0) return;
             Session s = history.All[history.All.Count - 1];
             float x = Write(g, Span(s.Seconds), 17, true, Ink.Text, Near, y);
@@ -581,7 +575,19 @@ namespace Cryonix
             Write(g, T.S(" coupures par heure", " stutters per hour"), 17, false, Ink.Muted, x, y);
             string than = history.All.Count < 2 ? "" : s.Against(history.All[history.All.Count - 2]);
             if (than.Length > 0) Write(g, than, 15, false, s.CutsPerHour <= history.All[history.All.Count - 2].CutsPerHour * 1.1 ? Ink.Muted : Ink.Ember, Near, y + 27);
-            Small(g, "last", T.S("Voir le détail", "See details"), new RectangleF(Near, y + 60, 140, 38), delegate { Open(s); });
+            Link(g, "last", T.S("Voir le détail", "See details"), Near, y + (than.Length > 0 ? 56 : 30), delegate { Open(s); });
+        }
+
+        /// Une action discrete : du texte souligne.
+        void Link(Graphics g, string id, string text, float x, float y, Action click)
+        {
+            float over = Over(id), w = Wide(g, text, Ink.Font(17, true));
+            Color c = Mix(Ink.Ice, Ink.Text, over);
+            Write(g, text, 17, true, c, x, y);
+            using (var p = new Pen(Color.FromArgb((int)(110 + 145 * over), c))) g.DrawLine(p, x, y + 23, x + w, y + 23);
+            var r = new RectangleF(x - 6, y - 5, w + 12, 34);
+            Ring(g, id, r);
+            Put(id, r, click);
         }
 
         static float Figure(Graphics g, string value, string label, float x, float y)
@@ -598,7 +604,7 @@ namespace Cryonix
             if (!world && recent.Length == 0)
             {
                 bool many = toMake > 200;
-                float y = Headline(g, many ? T.S("Shaders en cours", "Building shaders") : T.S("Le jeu démarre", "Starting"), Near, 88, 430) + 14;
+                float y = Headline(g, many ? T.S("Shaders en cours", "Building shaders") : T.S("Le jeu démarre", "Starting"), Near - 2, 128, 520) + 14;
                 Write(g, T.S("Attends la fin avant de jouer.", "Wait for the end before playing."), 18, false, Ink.Ember, Near, y);
                 if (!many) return;
                 float to = Figure(g, toMake.ToString("N0", CultureInfo.CurrentCulture), T.S("restants", "left"), Near, y + 48);
@@ -607,28 +613,27 @@ namespace Cryonix
                 Write(g, T.S("Tu peux réduire Cryonix : la barre des tâches garde le compte.", "You can minimise Cryonix: the taskbar keeps the count."), 15, false, Ink.Muted, Near, y + 138);
                 return;
             }
-            float end = Title(g, world ? Whole(fps) : T.S("Pause", "Paused"), 150, Ink.Text, Near - 5, 64);
+            float end = Title(g, world ? Whole(fps) : T.S("Pause", "Paused"), 132, Ink.Text, Near - 5, 92);
             if (world)
             {
-                Write(g, T.S("FPS réels", "real FPS"), 20, true, Ink.Text, end + 18, 140);
-                if (engine.FrameGen) Write(g, T.S("environ ", "about ") + Whole(fps * 2) + T.S(" à l'écran avec le ×2", " on screen with ×2"), 15, false, Ink.Muted, end + 18, 168);
+                Write(g, T.S("FPS réels", "real FPS"), 20, true, Ink.Text, end + 18, 160);
+                if (engine.FrameGen) Write(g, T.S("environ ", "about ") + Whole(fps * 2) + T.S(" à l'écran avec le ×2", " on screen with ×2"), 15, false, Ink.Muted, end + 18, 188);
             }
-            var box = new RectangleF(Near, 232, 452, 138);
-            using (GraphicsPath p = Ink.Slab(box, 18)) Pane(g, p, 120, true);
-            Graph(g, recent, new RectangleF(box.X + 16, box.Y + 14, box.Width - 56, box.Height - 28));
-            float x = Figure(g, Span(seconds), T.S("en jeu", "played"), Near, 390);
-            x = Figure(g, cuts.ToString(CultureInfo.CurrentCulture), T.S("coupures", "stutters"), x, 390);
-            x = Figure(g, ramFree > 0 ? Gb(ramFree) : "-", T.S("RAM libre", "RAM free"), x, 390);
-            if (budget > 0) Figure(g, (100 * card / budget) + " %", T.S("mémoire carte", "video memory"), x, 390);
+            var box = new RectangleF(Near, 244, 500, 138);
+            Graph(g, recent, new RectangleF(box.X, box.Y + 14, box.Width - 40, box.Height - 28));
+            float x = Figure(g, Span(seconds), T.S("en jeu", "played"), Near, 408);
+            x = Figure(g, cuts.ToString(CultureInfo.CurrentCulture), T.S("coupures", "stutters"), x, 408);
+            x = Figure(g, ramFree > 0 ? Gb(ramFree) : "-", T.S("RAM libre", "RAM free"), x, 408);
+            if (budget > 0) Figure(g, (100 * card / budget) + " %", T.S("mémoire carte", "video memory"), x, 408);
             if (engine.InLab)
                 Write(g, haze != null ? T.S("Test de la fumée, ne touche à rien : ", "Haze test, hands off: ") + hazeStep + " / " + Haze.Steps
                     : hazeDone > 0 ? T.S("Test terminé. Tu peux en refaire un ailleurs avec F3.", "Test done. Press F3 elsewhere for another one.")
-                    : T.S("Dès que la fumée est là, appuie sur F3 et lâche tout. Le test dure une minute.", "As soon as there is haze, press F3 and let go. The test takes a minute."), 15, true, Ink.Ember, Near, 480);
+                    : T.S("Dès que la fumée est là, appuie sur F3 et lâche tout. Le test dure une minute.", "As soon as there is haze, press F3 and let go. The test takes a minute."), 15, true, Ink.Ember, Near, 506);
             else if (engine.CanClearAir && marks == 0)
                 Write(g, engine.ClearAir ? T.S("Fumée enlevée. F3 la remet pour comparer, F2 marque un défaut.", "Haze removed. F3 brings it back to compare, F2 marks a glitch.")
-                    : T.S("Fumée du jeu. F3 l'enlève, F2 marque un défaut.", "The game's haze. F3 removes it, F2 marks a glitch."), 15, false, Ink.Muted, Near, 480);
+                    : T.S("Fumée du jeu. F3 l'enlève, F2 marque un défaut.", "The game's haze. F3 removes it, F2 marks a glitch."), 15, false, Ink.Muted, Near, 506);
             else Write(g, marks == 0 ? T.S("Un défaut à l'image ? F2 en jeu garde une capture et l'heure.", "Something looks wrong? F2 in game keeps a screenshot and the time.")
-                : marks + (marks == 1 ? T.S(" défaut marqué avec F2", " moment marked with F2") : T.S(" défauts marqués avec F2", " moments marked with F2")), 15, false, Ink.Muted, Near, 480);
+                : marks + (marks == 1 ? T.S(" défaut marqué avec F2", " moment marked with F2") : T.S(" défauts marqués avec F2", " moments marked with F2")), 15, false, Ink.Muted, Near, 506);
         }
 
         static void Graph(Graphics g, float[] v, RectangleF r)
@@ -653,68 +658,66 @@ namespace Cryonix
             using (var p = new Pen(Ink.Ember, 2.2f)) { p.LineJoin = LineJoin.Round; g.DrawLines(p, top); }
         }
 
+        const int PlayW = 280, PlayH = 76;
+
         void Deck(Graphics g)
         {
-            var play = new RectangleF(Near, 530, 300, 92);
+            Line(g, 0, 590, W, 26);
+            var play = new RectangleF(Out - PlayW - 8, 616, PlayW, PlayH);
             bool go = Ready && !Busy;
             string text = stopping ? T.S("Arrêt…", "Stopping…") : Busy ? T.S("Arrêter", "Stop") : Ready ? T.S("Jouer", "Play") : T.S("Choisir le jeu", "Choose game");
-            using (GraphicsPath shape = Ink.Slab(play, 22))
+            using (GraphicsPath shape = Ink.Slope(play))
             {
                 if (go)
                 {
                     GraphicsState keep = g.Save();
                     g.SetClip(shape);
                     var all = new RectangleF(0, 0, slab.Width, slab.Height);
-                    Blend(g, slab, play, all, 1);
-                    if (ember > 0) Blend(g, slabLit, play, all, ember);
+                    RectangleF wide = play; wide.Inflate(10, 3);
+                    Blend(g, slab, wide, all, 1);
+                    if (ember > 0) Blend(g, slabLit, wide, all, ember);
                     g.Restore(keep);
-                    Stroke(g, shape, Color.FromArgb(200, 255, 255, 255), 1.4f);
-                    Centre(g, text, Ink.Title(58), Color.FromArgb(4, 28, 44), play);
+                    Stroke(g, shape, Color.FromArgb(210, 255, 255, 255), 1.4f);
+                    Centre(g, text, Ink.Title(50), Ink.Deep, play);
                 }
                 else
                 {
-                    Pane(g, shape, hot == "play" ? 70 : 120, true);
-                    Centre(g, text, Ink.Title(38), Ink.Text, play);
+                    Fill(g, shape, Ink.Edge(hot == "play" ? 44 : 24));
+                    Stroke(g, shape, Ink.Edge(120), 1.2f);
+                    Centre(g, text, Ink.Title(34), Ink.Text, play);
                 }
             }
             Ring(g, "play", play);
             Put("play", play, delegate { if (Busy) Stop(); else if (Ready) Start(false); else ChooseFolder(); });
 
-            // Les trois profils, dans une seule plaque.
             Profile now = Engine.Find(engine.ProfileId);
-            var bar = new RectangleF(play.Right + 20, 530, 400, 92);
-            using (GraphicsPath p = Ink.Slab(bar, 22)) Pane(g, p, 150, true);
-            Line(g, bar.X + 20, bar.Y + 50, bar.Right - 20, 46);
-            float x = bar.X + 4, each = (bar.Width - 8) / Engine.Profiles.Length;
+            float x = Near - 14;
             foreach (Profile p in Engine.Profiles)
             {
-                var r = new RectangleF(x, bar.Y + 2, each, 48);
                 bool on = p == now;
                 string id = "p:" + p.Id, pick = p.Id;
-                if (on)
-                {
-                    float w = Wide(g, p.Name, Ink.Font(17, true));
-                    using (var b = new SolidBrush(Ink.Ice)) g.FillPolygon(b, Ink.Shard(r.X + (each - w) / 2 - 8, r.Y + 14, 6, 18));
-                    Centre(g, p.Name, Ink.Font(17, true), Ink.Text, new RectangleF(r.X + 8, r.Y, each, r.Height));
-                }
-                else Centre(g, p.Name, Ink.Font(17, false), hot == id ? Ink.Text : Ink.Muted, r);
-                Ring(g, id, new RectangleF(r.X + 4, r.Y + 4, r.Width - 8, r.Height - 8));
+                float w = Wide(g, p.Name, Ink.Font(17, true));
+                var r = new RectangleF(x, 610, w + 32, 36);
+                if (on) using (GraphicsPath plate = Ink.Slope(new RectangleF(Go("prof", x, .34f), 610, Go("profw", w + 32, .34f), 36))) { Fill(g, plate, Color.FromArgb(38, Ink.Ice)); Stroke(g, plate, Color.FromArgb(190, Ink.Ice), 1.2f); }
+                Centre(g, p.Name, Ink.Font(17, true), on ? Ink.Text : Mix(Ink.Muted, Ink.Text, Over(id)), r);
+                Ring(g, id, r);
                 if (!Busy) Put(id, r, delegate { if (engine.ProfileId != pick) Sound.Play("oui"); engine.ProfileId = pick; TrySave(); });
-                x += each;
+                x += w + 38;
             }
-            Centre(g, Cut(g, now.About, Ink.Font(15, false), bar.Width - 24), Ink.Font(15, false), Ink.Muted, new RectangleF(bar.X, bar.Y + 51, bar.Width, 40));
-            if (!preparing && !building) Write(g, status, 15, false, warn ? Ink.Ember : Ink.Muted, Near, 642);
-            if (!Busy && heavy.Length > 0) Write(g, T.S("Encore ouverts : ", "Still open: ") + heavy, 15, false, Ink.Muted, Near, 666);
+            float room = play.X - Near - 30;
+            Write(g, Cut(g, now.About, Ink.Font(15, false), room), 15, false, Ink.Muted, Near, 656);
+            string line = preparing || building ? "" : status;
+            if (!Busy && heavy.Length > 0) line += (line.Length > 0 ? " " : "") + T.S("Encore ouverts : ", "Still open: ") + heavy;
+            Write(g, Cut(g, line, Ink.Font(15, false), room), 15, false, warn ? Ink.Ember : Ink.Muted, Near, 680);
         }
 
         // ---- page Ma partie
 
-        static readonly float In = Sheet.X + 36, Out = Sheet.Right - 36;
+        static readonly float In = Near, Out = W - Near;
 
         void Game(Graphics g)
         {
-            const float right = 744;
-            Title(g, T.S("Ma partie", "My game"), 52, Ink.Text, In, 84);
+            const float right = 700;
             if (!settled) return;
             Mission[] missions; string now;
             if (!Monitor.TryEnter(story, 50)) { Later(Invalidate); return; }
@@ -723,16 +726,16 @@ namespace Cryonix
             int longest = 0, week = 0;
             foreach (Session s in history.All) longest = Math.Max(longest, s.Seconds);
             for (int i = 0; i < 7; i++) week += history.On(DateTime.Today.AddDays(-i));
-            float x = Figure(g, history.All.Count == 0 ? "0" : Span(history.Played()), T.S("de jeu avec Cryonix", "played with Cryonix"), In, 160);
-            x = Figure(g, week == 0 ? "0" : Span(week), T.S("ces 7 jours", "last 7 days"), x, 160);
-            Figure(g, longest == 0 ? "-" : Span(longest), T.S("plus longue session", "longest session"), x, 160);
+            float x = Figure(g, history.All.Count == 0 ? "0" : Span(history.Played()), T.S("de jeu avec Cryonix", "played with Cryonix"), In, 112);
+            x = Figure(g, week == 0 ? "0" : Span(week), T.S("ces 7 jours", "last 7 days"), x, 112);
+            Figure(g, longest == 0 ? "-" : Span(longest), T.S("plus longue session", "longest session"), x, 112);
 
-            Write(g, T.S("Temps de jeu par jour", "Play time per day"), 18, true, Ink.Text, In, 270);
+            Write(g, T.S("Temps de jeu par jour", "Play time per day"), 18, true, Ink.Text, In, 224);
             const int days = 11;
-            const float top = 306, floor = 566, step = 37;
+            const float top = 262, floor = 580, step = 52;
             int most = 3600;
             for (int i = 0; i < days; i++) most = Math.Max(most, history.On(DateTime.Today.AddDays(-i)));
-            Line(g, In, floor, In + days * step - 11, 70);
+            Line(g, In, floor, In + days * step - 20, 70);
             for (int i = 0; i < days; i++)
             {
                 DateTime day = DateTime.Today.AddDays(i - days + 1);
@@ -743,31 +746,31 @@ namespace Cryonix
                 {
                     // Chaque jour est un cristal, aussi haut que le temps joue.
                     high = Math.Max(8, high) * grown;
-                    PointF[] body = Ink.Shard(left, floor - high, step - 11, high);
+                    PointF[] body = Ink.Shard(left, floor - high, step - 20, high);
                     float shoulder = Math.Min(high * .30f, 12);
                     body[0].Y = floor - high + shoulder; body[3 - 1].Y = floor - high + shoulder * .7f;
                     using (var b = new LinearGradientBrush(new RectangleF(left - 1, floor - high - 1, step, high + 2), Ink.Ice, Color.FromArgb(70, 60, 150, 190), 90f)) g.FillPolygon(b, body);
                     using (var b = new SolidBrush(Color.FromArgb(70, 255, 255, 255))) g.FillPolygon(b, new[] { body[1], body[2], body[3], new PointF(body[1].X, floor) });
                     string t = sec < 3600 ? Math.Max(1, sec / 60) + " m" : (sec / 3600) + "h" + (sec % 3600 / 60).ToString("00", CultureInfo.InvariantCulture);
-                    Centre(g, t, Ink.Font(13, false), Ink.Muted, new RectangleF(left - 8, floor - high - 20, step + 5, 15));
+                    Centre(g, t, Ink.Font(13, false), Ink.Muted, new RectangleF(left - 10, floor - high - 20, step, 15));
                 }
-                Centre(g, day.Day.ToString(CultureInfo.InvariantCulture), Ink.Font(14, i == days - 1), i == days - 1 ? Ink.Text : Ink.Faint, new RectangleF(left, floor + 8, step - 11, 16));
+                Centre(g, day.Day.ToString(CultureInfo.InvariantCulture), Ink.Font(14, i == days - 1), i == days - 1 ? Ink.Text : Ink.Faint, new RectangleF(left, floor + 8, step - 20, 16));
             }
-            Para(g, T.S("Le jeu chiffre ses sauvegardes : le pourcentage et le chapitre ne sont pas lisibles.", "The game encrypts its saves: percentage and chapter cannot be read."), 14, Ink.Faint, new RectangleF(In - 3, 620, 400, 44));
+            Para(g, T.S("Le jeu chiffre ses sauvegardes : le pourcentage et le chapitre ne sont pas lisibles.", "The game encrypts its saves: percentage and chapter cannot be read."), 14, Ink.Faint, new RectangleF(In - 3, 640, 540, 44));
 
-            Write(g, T.S("Journal des missions", "Mission log"), 18, true, Ink.Text, right, 168);
-            float y = 204;
-            for (int i = missions.Length - 1; i >= 0 && y < 600; i--, y += 58)
+            Write(g, T.S("Journal des missions", "Mission log"), 18, true, Ink.Text, right, 116);
+            float y = 156;
+            for (int i = missions.Length - 1; i >= 0 && y < 620; i--, y += 58)
             {
                 bool last = missions[i].Name == now;
-                if (i > 0 && y + 58 < 600) using (var p = new Pen(Ink.Edge(60))) g.DrawLine(p, right + 5, y + 34, right + 5, y + 56);
+                if (i > 0 && y + 58 < 620) using (var p = new Pen(Ink.Edge(60))) g.DrawLine(p, right + 5, y + 34, right + 5, y + 56);
                 using (var b = new SolidBrush(last ? Ink.Ember : Ink.Ice)) g.FillPolygon(b, Ink.Shard(right + 1, y + 6, 8, 22));
                 Write(g, Cut(g, missions[i].Name, Ink.Font(18, true), Out - right - 28), 18, true, Ink.Text, right + 26, y);
                 int at = history.Played(missions[i].At);
                 Write(g, When(missions[i].At) + (at < 60 ? "" : T.S(", après ", ", after ") + Span(at) + T.S(" de jeu", " of play")), 15, false, Ink.Muted, right + 26, y + 24);
             }
             if (missions.Length == 0) Para(g, T.S("Aucune sauvegarde trouvée. Le journal se remplit tout seul pendant que tu joues.", "No save found. The log fills itself in while you play."), 16, Ink.Muted, new RectangleF(right - 3, y, Out - right, 60));
-            else if (missions.Length < 5) Para(g, T.S("Il se remplit tout seul : Cryonix regarde ta sauvegarde chaque minute pendant que tu joues.", "It fills itself in: Cryonix checks your save every minute while you play."), 14, Ink.Faint, new RectangleF(right - 3, 620, Out - right, 44));
+            else if (missions.Length < 5) Para(g, T.S("Il se remplit tout seul : Cryonix regarde ta sauvegarde chaque minute pendant que tu joues.", "It fills itself in: Cryonix checks your save every minute while you play."), 14, Ink.Faint, new RectangleF(right - 3, 640, Out - right, 44));
         }
 
         // ---- page Sessions
@@ -775,22 +778,21 @@ namespace Cryonix
         void Sessions(Graphics g)
         {
             if (opened != null && settled) { Detail(g); return; }
-            Title(g, "Sessions", 52, Ink.Text, In, 84);
             if (!settled) return;
             if (history.All.Count == 0)
             {
-                Write(g, T.S("Joue au moins trois minutes et ta session apparaîtra ici.", "Play at least three minutes and your session will show up here."), 18, false, Ink.Muted, In, 160);
+                Write(g, T.S("Joue au moins trois minutes et ta session apparaîtra ici.", "Play at least three minutes and your session will show up here."), 18, false, Ink.Muted, In, 116);
                 return;
             }
             // Les coupures, session apres session : c'est elles qu'on cherche a faire baisser.
             List<Session> real = history.All.FindAll(delegate(Session s) { return s.Seconds >= 600; });
             int from = Math.Max(0, real.Count - 16);
-            const float top = 176, floor = 296;
-            float x = In, step = Math.Min(72, (Out - In) / Math.Max(1, real.Count - from));
-            Write(g, T.S("Coupures par heure", "Stutters per hour"), 18, true, Ink.Text, In, 150);
-            float key = Out - 250;
-            Dot(g, Ink.Ice, key, 152); key = Write(g, T.S("moteur 0.7.5", "engine 0.7.5"), 15, false, Ink.Muted, key + 14, 151) + 20;
-            Dot(g, Ink.Ember, key, 152); Write(g, T.S("moteur 0.8.1 ou 0.9.0", "engine 0.8.1 or 0.9.0"), 15, false, Ink.Muted, key + 14, 151);
+            const float top = 138, floor = 286;
+            float x = In, step = Math.Min(68, (Out - In) / Math.Max(1, real.Count - from));
+            Write(g, T.S("Coupures par heure", "Stutters per hour"), 18, true, Ink.Text, In, 110);
+            float key = Out - 260;
+            Dot(g, Ink.Ice, key, 112); key = Write(g, T.S("moteur 0.7.5", "engine 0.7.5"), 15, false, Ink.Muted, key + 14, 111) + 20;
+            Dot(g, Ink.Ember, key, 112); Write(g, T.S("moteur 0.8.1 ou 0.9.0", "engine 0.8.1 or 0.9.0"), 15, false, Ink.Muted, key + 14, 111);
             double most = 100;
             for (int i = from; i < real.Count; i++) most = Math.Max(most, Math.Min(600, real[i].CutsPerHour));
             Line(g, In, floor, Out, 70);
@@ -803,11 +805,11 @@ namespace Cryonix
                 Centre(g, Whole(v), Ink.Font(14, i == real.Count - 1), i == real.Count - 1 ? Ink.Text : Ink.Muted, new RectangleF(x - 10, floor - high - 18, w + 20, 15));
             }
 
-            float[] col = { In, In + 206, In + 300, In + 400, In + 490, In + 690, Out };
+            float[] col = { In, In + 250, In + 370, In + 500, In + 620, In + 860, Out };
             string[] head = { T.S("Date", "Date"), T.S("Durée", "Length"), T.S("Profil", "Profile"), T.S("Moteur", "Engine"), T.S("FPS réels", "Real FPS"), T.S("Coupures / h", "Stutters / h"), T.S("RAM mini", "Lowest RAM") };
-            for (int i = 0; i < col.Length; i++) if (i < 6) Write(g, head[i], 15, false, Ink.Faint, col[i], 322); else RightOf(g, head[i], 15, false, Ink.Faint, col[i], 322);
-            float y = 346;
-            for (int i = history.All.Count - 1; i >= 0 && y < 626; i--, y += 40)
+            for (int i = 0; i < col.Length; i++) if (i < 6) Write(g, head[i], 15, false, Ink.Faint, col[i], 316); else RightOf(g, head[i], 15, false, Ink.Faint, col[i], 316);
+            float y = 340;
+            for (int i = history.All.Count - 1; i >= 0 && y < 640; i--, y += 40)
             {
                 Session s = history.All[i];
                 Line(g, In, y, Out, 34);
@@ -824,14 +826,14 @@ namespace Cryonix
                 Write(g, s.Motor.Length == 0 ? "-" : s.Motor, 16, false, s.Motor == "0.8.1" || s.Motor == "0.9.0" ? Ink.Ember : Ink.Text, col[3], y + 10);
                 Write(g, Whole(s.Fps), 16, true, Ink.Text, col[4], y + 10);
                 // La barre va jusqu'a 30 FPS ; le trait marque les pires moments.
-                float bar = 130, bx = col[4] + 32;
+                float bar = 160, bx = col[4] + 32;
                 using (var b = new SolidBrush(Ink.Edge(40))) g.FillRectangle(b, bx, y + 19, bar, 4);
                 using (var b = new SolidBrush(Ink.Ice)) g.FillRectangle(b, bx, y + 19, bar * (float)Math.Min(30, s.Fps) / 30f, 4);
                 using (var b = new SolidBrush(Ink.Text)) g.FillRectangle(b, bx + bar * (float)Math.Min(30, s.Low) / 30f - 1, y + 14, 2, 14);
                 Write(g, Whole(s.CutsPerHour), 16, false, Ink.Text, col[5], y + 10);
                 RightOf(g, s.RamMin == 0 ? "-" : Gb(s.RamMin / 1024.0), 16, false, s.RamMin > 0 && s.RamMin < 1024 ? Ink.Ember : Ink.Text, col[6], y + 10);
             }
-            Write(g, T.S("Clique sur une session pour son graphique. Le trait blanc marque les pires moments, une coupure bloque l'image plus de 0,1 seconde.", "Click a session for its graph. The white mark shows the worst moments; a stutter freezes the picture for over 0.1 second."), 14, false, Ink.Faint, In, 662);
+            Write(g, T.S("Clique sur une session pour son graphique. Le trait blanc marque les pires moments, une coupure bloque l'image plus de 0,1 seconde.", "Click a session for its graph. The white mark shows the worst moments; a stutter freezes the picture for over 0.1 second."), 14, false, Ink.Faint, In, 688);
         }
 
         static void Dot(Graphics g, Color c, float x, float y) { using (var b = new SolidBrush(c)) g.FillPolygon(b, Ink.Shard(x, y, 7, 15)); }
@@ -842,15 +844,16 @@ namespace Cryonix
 
         void Settings(Graphics g)
         {
-            Title(g, T.S("Réglages", "Settings"), 52, Ink.Text, In, 84);
             float x = In;
             x = Chapter(g, "image", T.S("Image", "Picture"), x);
             x = Chapter(g, "engine", T.S("Moteur", "Engine"), x);
             x = Chapter(g, "game", T.S("Jeu et Discord", "Game and Discord"), x);
             x = Chapter(g, "self", "Cryonix", x);
-            Chapter(g, "files", T.S("Dossiers", "Folders"), x);
-            Line(g, In, 196, Out, 60);
-            float y = 204;
+            x = Chapter(g, "files", T.S("Dossiers", "Folders"), x);
+            Chapter(g, "credits", T.S("Crédits", "Credits"), x);
+            Line(g, In, 142, Out, 28);
+            float y = 150;
+            if (part == "credits") { Credits(g); return; }
             if (part == "image")
             {
                 y = Switch(g, "fg", y, engine.FrameGen, T.S("Images ×2", "Frames ×2"), T.S("Deux fois plus fluide à l'œil, avec de légers défauts en mouvement.", "Looks twice as smooth, with slight artifacts in motion."), delegate { engine.FrameGen = !engine.FrameGen; });
@@ -880,7 +883,7 @@ namespace Cryonix
             else if (part == "game")
             {
                 string shown = engine.GameDir.Length == 0 ? T.S("Pas encore choisi", "Not chosen yet") : engine.GameDir;
-                y = Row(g, "folder", y, T.S("Dossier du jeu", "Game folder"), Cut(g, shown, Ink.Font(15, false), 600), T.S("Changer", "Change"), ChooseFolder);
+                y = Row(g, "folder", y, T.S("Dossier du jeu", "Game folder"), Cut(g, shown, Ink.Font(15, false), 820), T.S("Changer", "Change"), ChooseFolder);
                 string says = discordSays == "ok" ? T.S("Relié à Discord à ta dernière partie.", "Linked to Discord in your last game.") : discordSays.Length > 0 ? T.S("Discord a refusé : ", "Discord said no: ") + discordSays
                     : engine.DiscordId.Length == 0 ? T.S("Demande un numéro d'application, à copier une seule fois.", "Needs an application ID, copied only once.") : T.S("Tes amis voient que tu joues et depuis quand.", "Friends see that you play and since when.");
                 y = Switch(g, "discord", y, engine.Discord, T.S("Afficher sur Discord", "Show on Discord"), says, FlipDiscord);
@@ -898,21 +901,20 @@ namespace Cryonix
             else
             {
                 string open = T.S("Ouvrir", "Open");
-                y = Row(g, "saves", y, T.S("Sauvegardes", "Saves"), T.S("Celles que le jeu utilise.", "The ones the game uses."), open, delegate { Open(engine.Saves); });
                 y = Row(g, "copies", y, T.S("Copies des sauvegardes", "Save copies"), T.S("Une avant chaque partie, les dix dernières sont gardées.", "One before each game, the last ten are kept."), open, delegate { Open(engine.Copies); });
                 y = Row(g, "shots", y, "Captures", T.S("Prises en jeu avec F2.", "Taken in game with F2."), open, delegate { Open(engine.Shots); });
                 Row(g, "logs", y, T.S("Journaux", "Logs"), T.S("Ce que le moteur a noté à chaque partie.", "What the engine wrote down in each game."), open, delegate { Open(Path.GetDirectoryName(engine.Log)); });
             }
-            if (notice != null) Write(g, Cut(g, notice, Ink.Font(16, true), Out - In), 16, true, Ink.Ember, In, 658);
+            if (notice != null) Write(g, Cut(g, notice, Ink.Font(16, true), Out - In), 16, true, Ink.Ember, In, 684);
         }
 
         float Chapter(Graphics g, string id, string text, float x)
         {
             bool on = part == id;
             float w = Wide(g, text, Ink.Font(18, true));
-            Write(g, text, 18, on, on ? Ink.Text : Mix(Ink.Muted, Ink.Text, Over("c:" + id)), x, 160);
-            if (on) using (var b = new SolidBrush(Ink.Ice)) g.FillRectangle(b, Go("line", x, .30f), 194, Go("linew", w, .30f), 3);
-            var r = new RectangleF(x - 10, 150, w + 20, 44);
+            Write(g, text, 18, true, on ? Ink.Text : Mix(Ink.Muted, Ink.Text, Over("c:" + id)), x, 106);
+            if (on) using (var b = new SolidBrush(Ink.Ice)) g.FillRectangle(b, Go("line", x, .30f), 139, Go("linew", w, .30f), 3);
+            var r = new RectangleF(x - 10, 96, w + 20, 44);
             Ring(g, "c:" + id, r);
             Put("c:" + id, r, delegate { if (part != id) Sound.Play("page"); part = id; notice = null; });
             return x + w + 32;
@@ -923,10 +925,10 @@ namespace Cryonix
         void Label(Graphics g, string id, float y, float x, string name, string about)
         {
             float over = id.Length == 0 || Busy ? 0 : Over(id);
-            if (over > 0) using (GraphicsPath p = Ink.Round(new RectangleF(In - 14, y + 4, Out - In + 28, Tall - 8), 10)) Fill(g, p, Ink.Edge((int)(20 * over)));
+            if (over > 0) using (var b = new SolidBrush(Ink.Edge((int)(14 * over)))) g.FillRectangle(b, In - 14, y + 1, Out - In + 28, Tall - 1);
             Write(g, name, 18, true, Busy ? Ink.Muted : Ink.Text, x, y + 13);
             Write(g, about, 15, false, Ink.Muted, x, y + 38);
-            Line(g, In, y + Tall, Out, 30);
+            Line(g, In, y + Tall, Out, 22);
         }
 
         float Switch(Graphics g, string id, float y, bool on, string name, string about, Action flip)
@@ -977,12 +979,12 @@ namespace Cryonix
         void Small(Graphics g, string id, string text, RectangleF r, Action click)
         {
             float over = Busy ? 0 : Over(id);
-            using (GraphicsPath p = Ink.Slab(r, 9))
+            using (GraphicsPath p = Ink.Round(r, 12))
             {
-                Fill(g, p, Mix(Color.FromArgb(30, Ink.Ice), Ink.Ice, over));
-                Stroke(g, p, Mix(Ink.Edge(150), Ink.Ice, over), 1.2f);
+                Fill(g, p, Ink.Edge((int)(16 + 26 * over)));
+                Stroke(g, p, Ink.Edge((int)(44 + 60 * over)), 1f);
             }
-            Centre(g, text, Ink.Font(16, true), Busy ? Ink.Faint : over > .5f ? Ink.Deep : Ink.Text, r);
+            Centre(g, text, Ink.Font(16, true), Busy ? Ink.Faint : Ink.Text, r);
             Ring(g, id, r);
             if (!Busy) Put(id, r, click);
         }
@@ -991,27 +993,26 @@ namespace Cryonix
 
         void Credits(Graphics g)
         {
-            Title(g, T.S("Crédits", "Credits"), 52, Ink.Text, In, 84);
             Para(g, T.S(
                 "Cryonix n'a pas écrit le moteur. Il repose sur le travail de ces projets libres :\n\n"
-                + "Vodka 0.7.5, 0.8.1 et 0.9.0, par skuza et ses contributeurs : le moteur.\n"
+                + "Vodka 0.7.5, 0.8.1 et 0.9.0, par skuza et ses contributeurs : le moteur, et le style de l'interface.\n"
                 + "AURA 1.0.3, par nogueiraaaabb : l'adaptation aux GTX 16.\n"
                 + "PengVIn : l'idée du bilan du PC et du détail des sessions.\n"
-                + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2) et tous ceux cités dans leurs README.\n"
+                + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2), larp-more-better, VIctory-GTX1060-ES et tous ceux cités dans leurs README.\n"
                 + "Sofia Sans, par Lettersoup : la police, sous licence SIL OFL 1.1.\n"
                 + "Le décor et les sons ont été calculés pour Cryonix.\n\n"
                 + "Licence GPL-3.0-or-later. Aucun fichier du jeu n'est fourni : il faut ta propre copie.\n"
                 + "Projet indépendant, sans lien avec l'éditeur du jeu.",
                 "Cryonix did not write the engine. It stands on these free projects:\n\n"
-                + "Vodka 0.7.5, 0.8.1 and 0.9.0, by skuza and contributors: the engine.\n"
+                + "Vodka 0.7.5, 0.8.1 and 0.9.0, by skuza and contributors: the engine, and the look of the interface.\n"
                 + "AURA 1.0.3, by nogueiraaaabb: the GTX 16 adaptation.\n"
                 + "PengVIn: the idea of the PC check and session details.\n"
-                + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2) and everyone named in their READMEs.\n"
+                + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2), larp-more-better, VIctory-GTX1060-ES and everyone named in their READMEs.\n"
                 + "Sofia Sans, by Lettersoup: the typeface, under the SIL OFL 1.1.\n"
                 + "The scenery and sounds were computed for Cryonix.\n\n"
                 + "GPL-3.0-or-later. No game files are included: you need your own copy.\n"
-                + "Independent project, not affiliated with the game's publisher."), 18, Ink.Text, new RectangleF(In - 3, 164, Out - In, 400));
-            Write(g, "Cryonix " + Engine.Version, 15, false, Ink.Faint, In, 658);
+                + "Independent project, not affiliated with the game's publisher."), 18, Ink.Text, new RectangleF(In - 3, 168, Out - In, 460));
+            Write(g, "Cryonix " + Engine.Version, 15, false, Ink.Faint, In, 684);
         }
     }
 }

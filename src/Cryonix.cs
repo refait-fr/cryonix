@@ -344,7 +344,7 @@ namespace Cryonix
 
     sealed class Engine
     {
-        public const string Version = "2.7.1";
+        public const string Version = "2.8.0";
         public const string GameExe = "game_scarlett_master.exe";
         const string Title = "7952987A";
 
@@ -790,7 +790,7 @@ namespace Cryonix
             get { return Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "app.skuza.vodka", "data"); }
         }
 
-        static void CopyTree(string from, string to)
+        internal static void CopyTree(string from, string to)
         {
             Directory.CreateDirectory(to);
             foreach (string f in Directory.GetFiles(from)) File.Copy(f, Path.Combine(to, Path.GetFileName(f)), true);
@@ -1730,7 +1730,7 @@ namespace Cryonix
         readonly System.Windows.Forms.Timer clock = new System.Windows.Forms.Timer();
         readonly System.Windows.Forms.Timer frame = new System.Windows.Forms.Timer();
         string page = "play", hot = "", focus = "play", status = "", notice, buildLine = "";
-        bool warn, showFocus, preparing, building, closing, stopping, updateReady, settled;
+        bool warn, showFocus, preparing, building, closing, stopping, updateReady, settled, vodkaSaves;
         Process child;
         StreamWriter log;
         Meter meter;
@@ -1782,6 +1782,7 @@ namespace Cryonix
             try { history.Load(); } catch (Exception x) { Oops(x); }
             try { lock (story) story.Load(engine.Saves); } catch (Exception x) { Oops(x); }
             try { updateReady = builder.Pending(); } catch (Exception) { }
+            try { vodkaSaves = Vaults.Read(Path.Combine(Engine.VodkaData, "7952987A", "saves"), From.Vodka) != null; } catch (Exception) { }
             settled = true;
             if (engine.AutoUpdate) ThreadPool.QueueUserWorkItem(delegate { if (updater.Check()) Later(Invalidate); });
             Later(delegate { RefreshStatus(); Invalidate(); });
@@ -2117,6 +2118,7 @@ namespace Cryonix
                 if (s != null && s.Click != null) { s.Click(); Invalidate(); }
                 return true;
             }
+            if (key == Keys.Escape && asked != null && !swapping) { asked = null; Invalidate(); return true; }
             if (key == Keys.Escape && page != "play") { Turn("play"); Invalidate(); return true; }
             return base.ProcessCmdKey(ref m, key);
         }
@@ -2935,6 +2937,39 @@ namespace Cryonix
                 Is(fresh.ImportVodka(old) && File.ReadAllText(Path.Combine(fresh.Saves, "a.sav")) == "partie", "reprend les sauvegardes de Vodka");
                 Is(File.Exists(Path.Combine(old, "7952987A", "saves", "a.sav")) && !fresh.ImportVodka(old), "une seule fois, sans toucher aux originales");
                 Is(again.Command(true).Arguments.StartsWith("prepare-shaders "), "commande de preparation");
+
+                // Choisir ou importer une sauvegarde.
+                string house = Path.Combine(root, "choix"), away = Path.Combine(root, "vodka-roaming", "data");
+                Directory.CreateDirectory(house);
+                var heir = new Engine(house);
+                Func<string, string> deep = delegate(string top) { return Path.Combine(top, "0009000000000001", "00000000-0000-0000-0000-00007952987a"); };
+                Action<string, string, int, string, DateTime> keep1 = delegate(string top, string slot, int n, string name, DateTime when)
+                {
+                    write(Path.Combine(deep(top), slot, "v" + n, "0"), name, when);
+                    File.WriteAllText(Path.Combine(deep(top), slot, "v" + n, "manifest"), "m");
+                };
+                string theirs = Path.Combine(away, "7952987A", "saves");
+                Is(Vaults.All(heir, away, new List<string>()).Count == 0 && Vaults.Find(away).Length == 0, "aucune sauvegarde : rien a choisir");
+                keep1(heir.Saves, "SARC0015~a", 3, "(Auto) Depart", day0);
+                keep1(heir.Saves, "SettingsProfileSettings~s", 2, "Reglages", day0);
+                keep1(heir.Saves, "SARC0002~z", 1, "Vieille", day0.AddDays(-3));
+                keep1(theirs, "SARC0015~a", 40, "(Auto) Loin", day0.AddDays(5));
+                keep1(theirs, "SARC0000~b", 12, "Milieu", day0.AddDays(4));
+                Directory.CreateDirectory(Path.Combine(deep(theirs), "SARC0015~a", "v41"));
+                List<Vault> choice = Vaults.All(heir, away, new List<string>());
+                Is(choice.Count == 2 && choice[0].Kind == From.Now && choice[0].Name == "Depart" && choice[1].Kind == From.Vodka && choice[1].Name == "Loin" && choice[1].Slots == 2, "trouve la sauvegarde de Vodka, sans la version inachevee");
+                bool every = true;
+                foreach (string d in new[] { theirs, away, Path.GetDirectoryName(away), Path.GetDirectoryName(theirs), deep(theirs), Path.Combine(deep(theirs), "SARC0000~b"), Path.Combine(theirs, "0009000000000001") }) every &= Vaults.Find(d) == theirs;
+                Is(every && Vaults.Find(root).Length == 0, "retrouve les sauvegardes depuis n'importe quel dossier autour");
+                Is(Vaults.Use(heir, theirs).Length == 0 && Vaults.Read(heir.Saves, From.Now).Name == "Loin" && Vaults.Read(heir.Saves, From.Now).Slots == 2, "met la sauvegarde choisie en place");
+                Is(File.Exists(Path.Combine(deep(heir.Saves), "SettingsProfileSettings~s", "v2", "0")) && Vaults.Read(theirs, From.Vodka).Slots == 2, "garde les reglages du jeu et ne touche pas a l'originale");
+                choice = Vaults.All(heir, away, new List<string>());
+                Is(choice.Count == 2 && choice[1].Kind == From.Kept && choice[1].Name == "Depart" && choice[1].Slots == 2, "l'ancienne reste dans la liste, sans doublon de Vodka");
+                Is(Vaults.Use(heir, choice[1].Path).Length == 0 && Vaults.Read(heir.Saves, From.Now).Name == "Depart" && Directory.GetDirectories(Vaults.Kept(heir)).Length == 2, "revient en arriere");
+                string alien = Path.Combine(root, "etranger");
+                write(Path.Combine(alien, "0009000000000999", "t", "SARC0000~b", "v1", "0"), "Autre", day0);
+                File.WriteAllText(Path.Combine(alien, "0009000000000999", "t", "SARC0000~b", "v1", "manifest"), "m");
+                Is(Vaults.Use(heir, alien).Length > 0 && Vaults.Use(heir, heir.Saves).Length > 0 && Vaults.Use(heir, other).Length > 0 && Vaults.Read(heir.Saves, From.Now).Name == "Depart" && !Directory.Exists(heir.Saves + ".import"), "refuse un autre profil, son propre dossier et un dossier vide");
             }
             finally { Directory.Delete(root, true); }
             Console.WriteLine(failed == 0 ? "TOUT EST BON" : failed + " ECHEC(S)");

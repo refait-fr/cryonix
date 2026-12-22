@@ -3,6 +3,14 @@
 Chaque version commence par `## numéro : titre`. Le titre et le texte servent au nom et à la description
 de la version sur GitHub, et le titre s'affiche dans Cryonix quand la mise à jour est proposée.
 
+## 2.8.0 : Choix de la sauvegarde et nouvelle interface
+
+- Nouvelle page Sauvegardes : choisis la partie que le jeu utilise parmi celle de Vodka, les copies de Cryonix ou un dossier à toi.
+- La sauvegarde de Vodka est trouvée toute seule. L'originale n'est jamais modifiée.
+- Celle que tu remplaces n'est pas effacée : elle reste dans la liste pour revenir en arrière.
+- Interface refaite, plus simple, dans l'esprit de celle de Vodka : menu en haut, fond uni, une seule barre pour jouer.
+- Le moteur ne change pas : les shaders ne sont pas refaits.
+
 ## 2.7.1 : Moteur 0.9.0, routes nettes et profil RTX revu
 
 - Nouveau moteur basé sur Vodka 0.9.0, à côté du 0.8.1. Retour possible dans Réglages > Moteur.

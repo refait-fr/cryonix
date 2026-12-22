@@ -298,21 +298,20 @@ namespace Cryonix
 
         void Health(Graphics g)
         {
-            Title(g, T.S("Bilan du PC", "PC check"), 52, Ink.Text, In, 84);
-            Small(g, "again", checking ? T.S("Vérification…", "Checking…") : T.S("Vérifier à nouveau", "Check again"), new RectangleF(Out - 176, 98, 176, 38), Examine);
-            if (checks == null) { Write(g, T.S("Cryonix regarde ta carte, ta mémoire et ton disque.", "Cryonix is looking at your card, memory and drive."), 18, false, Ink.Muted, In, 152); return; }
+            Small(g, "again", checking ? T.S("Vérification…", "Checking…") : T.S("Vérifier à nouveau", "Check again"), new RectangleF(Out - 176, 114, 176, 38), Examine);
+            if (checks == null) { Write(g, T.S("Cryonix regarde ta carte, ta mémoire et ton disque.", "Cryonix is looking at your card, memory and drive."), 18, false, Ink.Muted, In, 116); return; }
             int warns = 0;
             foreach (Check c in checks) if (c.Mark == Grade.Warn) warns++;
-            Write(g, (warns == 0 ? T.S("Rien ne freine le jeu", "Nothing holds the game back") : warns == 1 ? T.S("Un point à corriger", "One thing to fix") : warns + T.S(" points à corriger", " things to fix")) + T.S(", vérifié à ", ", checked at ") + checkedAt.ToString("HH:mm", CultureInfo.InvariantCulture),
-                18, true, warns == 0 ? Ink.Ice : Ink.Ember, In, 152);
-            float y = 190;
+            Title(g, warns == 0 ? T.S("Rien ne freine le jeu", "Nothing holds the game back") : warns == 1 ? T.S("Un point à corriger", "One thing to fix") : warns + T.S(" points à corriger", " things to fix"), 44, warns == 0 ? Ink.Text : Ink.Ember, In - 2, 104);
+            Write(g, T.S("Vérifié à ", "Checked at ") + checkedAt.ToString("HH:mm", CultureInfo.InvariantCulture), 15, false, Ink.Muted, In, 158);
+            float y = 196;
             foreach (Check c in checks)
             {
-                Line(g, In, y, Out, 34);
+                Line(g, In, y, Out, 22);
                 Color tone = c.Mark == Grade.Good ? Ink.Ice : c.Mark == Grade.Warn ? Ink.Ember : Ink.Faint;
                 Dot(g, tone, In + 2, y + 13);
                 Write(g, c.Name, 17, true, Ink.Text, In + 26, y + 11);
-                float x = In + 230;
+                float x = In + 260;
                 Write(g, Cut(g, c.Says, Ink.Font(17, false), Out - x), 17, false, c.Mark == Grade.Warn ? Ink.Ember : Ink.Text, x, y + 11);
                 if (c.Fix.Length > 0) Write(g, Cut(g, c.Fix, Ink.Font(15, false), Out - x), 15, false, Ink.Muted, x, y + 33);
                 y += 56;
@@ -341,25 +340,25 @@ namespace Cryonix
         {
             Session s = opened;
             string date = When(s.Start);
-            Title(g, char.ToUpper(date[0], CultureInfo.CurrentCulture) + date.Substring(1), 46, Ink.Text, In, 88);
-            Small(g, "back", T.S("Toutes les sessions", "All sessions"), new RectangleF(Out - 180, 98, 180, 38), delegate { opened = null; arrival = engine.Animate ? 0 : 1; Sound.Play("page"); });
+            Title(g, char.ToUpper(date[0], CultureInfo.CurrentCulture) + date.Substring(1), 44, Ink.Text, In - 2, 100);
+            Small(g, "back", T.S("Toutes les sessions", "All sessions"), new RectangleF(Out - 180, 106, 180, 38), delegate { opened = null; arrival = engine.Animate ? 0 : 1; Sound.Play("page"); });
             int at = history.All.IndexOf(s);
-            if (at > 0) Small(g, "older", "‹", new RectangleF(Out - 276, 98, 40, 38), delegate { Open(history.All[at - 1]); });
-            if (at >= 0 && at < history.All.Count - 1) Small(g, "newer", "›", new RectangleF(Out - 228, 98, 40, 38), delegate { Open(history.All[at + 1]); });
+            if (at > 0) Small(g, "older", "‹", new RectangleF(Out - 276, 106, 40, 38), delegate { Open(history.All[at - 1]); });
+            if (at >= 0 && at < history.All.Count - 1) Small(g, "newer", "›", new RectangleF(Out - 228, 106, 40, 38), delegate { Open(history.All[at + 1]); });
 
-            float x = Figure(g, Span(s.Seconds), T.S("en jeu", "played"), In, 152);
-            x = Figure(g, Whole(s.Fps), T.S("FPS réels", "real FPS"), x, 152);
-            x = Figure(g, Whole(s.Low), T.S("dans les pires moments", "in the worst moments"), x, 152);
-            x = Figure(g, s.Cuts.ToString(CultureInfo.CurrentCulture), T.S("coupures", "stutters"), x, 152);
-            if (curve != null && curve.Longest > 0) x = Figure(g, (curve.Longest / 1000.0).ToString("0.0#", CultureInfo.CurrentCulture) + " s", T.S("la plus longue", "the longest"), x, 152);
-            if (s.RamMin > 0) Figure(g, Gb(s.RamMin / 1024.0), T.S("RAM mini", "lowest RAM"), x, 152);
+            float x = Figure(g, Span(s.Seconds), T.S("en jeu", "played"), In, 162);
+            x = Figure(g, Whole(s.Fps), T.S("FPS réels", "real FPS"), x, 162);
+            x = Figure(g, Whole(s.Low), T.S("dans les pires moments", "in the worst moments"), x, 162);
+            x = Figure(g, s.Cuts.ToString(CultureInfo.CurrentCulture), T.S("coupures", "stutters"), x, 162);
+            if (curve != null && curve.Longest > 0) x = Figure(g, (curve.Longest / 1000.0).ToString("0.0#", CultureInfo.CurrentCulture) + " s", T.S("la plus longue", "the longest"), x, 162);
+            if (s.RamMin > 0) Figure(g, Gb(s.RamMin / 1024.0), T.S("RAM mini", "lowest RAM"), x, 162);
 
-            var r = new RectangleF(In, 258, Out - In - 30, 170);
+            var r = new RectangleF(In, 270, Out - In - 30, 170);
             if (curve == null)
                 Write(g, T.S("Pas de graphique : le journal de cette session n'est plus là.", "No graph: this session's log is gone."), 17, false, Ink.Muted, In, 300);
             else Plot(g, r);
 
-            float y = 518;
+            float y = 534;
             int from, count;
             var lines = new List<string>();
             if (curve != null && curve.Worst(out from, out count))
@@ -372,7 +371,7 @@ namespace Cryonix
             string done = Finished(s, at);
             if (done.Length > 0) lines.Add(T.S("Missions : ", "Missions: ") + done + ".");
             foreach (string line in lines) { Write(g, Cut(g, line, Ink.Font(17, false), Out - In), 17, false, Ink.Text, In, y); y += 28; }
-            Write(g, T.S("Moteur ", "Engine ") + (s.Motor.Length == 0 ? "-" : s.Motor) + T.S(", profil ", ", profile ") + Engine.Find(s.Profile).Name + ", Cryonix " + s.Version, 15, false, Ink.Faint, In, 658);
+            Write(g, T.S("Moteur ", "Engine ") + (s.Motor.Length == 0 ? "-" : s.Motor) + T.S(", profil ", ", profile ") + Engine.Find(s.Profile).Name + ", Cryonix " + s.Version, 15, false, Ink.Faint, In, 684);
         }
 
         /// Les missions sauvegardees pendant cette session.
