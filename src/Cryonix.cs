@@ -386,6 +386,8 @@ namespace Cryonix
         }
         /// Essai : un lecteur de textures de plus sur un processeur de 12 threads ou moins.
         public bool Loader3;
+        /// Essai (VIctory-GTX1060-ES) : les routes, batiments et voitures gardent leur memoire, seules les textures sont reduites.
+        public bool KeepWorld;
         public bool Animate = true, Sounds = true;
         /// Le numero public de l'application creee sur le site de Discord. Ce n'est pas un mot de passe.
         public string DiscordId = "";
@@ -416,6 +418,7 @@ namespace Cryonix
             Quick = ini.Get("lancement_rapide", "off") == "on";
             AutoUpdate = ini.Get("maj_auto", "on") == "on";
             LightFg = ini.Get("images_legeres", "off") == "on";
+            KeepWorld = ini.Get("monde_complet", "off") == "on";
             Loader3 = ini.Get("lecteur_de_plus", "off") == "on";
             Aniso = ini.Get("filtrage_16x", "on") == "on";
             DiscordMission = ini.Get("discord_mission", "off") == "on";
@@ -631,6 +634,7 @@ namespace Cryonix
             ini.Set("cryonix", "lancement_rapide", Quick ? "on" : "off");
             ini.Set("cryonix", "maj_auto", AutoUpdate ? "on" : "off");
             ini.Set("cryonix", "images_legeres", LightFg ? "on" : "off");
+            ini.Set("cryonix", "monde_complet", KeepWorld ? "on" : "off");
             ini.Set("cryonix", "lecteur_de_plus", Loader3 ? "on" : "off");
             ini.Set("cryonix", "filtrage_16x", Aniso ? "on" : "off");
             ini.Set("cryonix", "discord_mission", DiscordMission ? "on" : "off");
@@ -864,6 +868,7 @@ namespace Cryonix
             env["LARP_PERF_OVERLAY"] = !ShowFps ? "0" : dressed ? "mini" : "1";
             if (Ultimate || VicePack) env["LARP_OWNED"] = (Ultimate ? "9PN4LLBR8RCH" : "") + (Ultimate && VicePack ? "," : "") + (VicePack ? "9PLVSSH8849X" : "");
             if (AutoDetail) env["LARP_DYN_LOD"] = Rtx ? Find(ProfileId).RtxDynLod : Find(ProfileId).DynLod;
+            if (KeepWorld && In90 && Knows(Exe090, "LARP_KEEP_WORLD_BUDGETS")) env["LARP_KEEP_WORLD_BUDGETS"] = "1";
             if (Loader3) env["LARP_DSTORAGE_TOPOLOGY_V2"] = "1";
             return info;
         }
@@ -2814,6 +2819,11 @@ namespace Cryonix
                     && !pick.Command(true).EnvironmentVariables.ContainsKey("LARP_FG_PICK_FILE") && new Engine(app).LightFg, "MVFG : choisi, retenu, et dit au moteur");
                 pick.LightFg = false; pick.TellFg();
                 Is(File.ReadAllText(pick.FgFile) == "generator = fsr\n", "MVFG : retour au FSR");
+                pick.KeepWorld = true;
+                Is(!pick.Command(false).EnvironmentVariables.ContainsKey("LARP_KEEP_WORLD_BUDGETS"), "monde complet : rien pour un moteur qui ne le connait pas");
+                File.WriteAllText(Path.Combine(app, "vodka-090.exe"), "LARP_KEEP_WORLD_BUDGETS et le reste");
+                Is(pick.Command(false).EnvironmentVariables["LARP_KEEP_WORLD_BUDGETS"] == "1" && !pick.Command(true).EnvironmentVariables.ContainsKey("LARP_KEEP_WORLD_BUDGETS"), "monde complet : dit au moteur");
+                pick.KeepWorld = false;
                 File.WriteAllText(Path.Combine(app, "vodka-090.exe"), engine90);
                 pick.Trial90 = false; pick.UseEngine();
                 Is(says("vodka.exe") == "moteur 081" && pick.Cache.EndsWith("cache-081") && pick.Command(false).EnvironmentVariables["LARP_SHADER_REPLACE"].EndsWith("shader-replace"), "retour a la 0.8.1 en un clic");
