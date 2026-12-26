@@ -344,7 +344,7 @@ namespace Cryonix
 
     sealed class Engine
     {
-        public const string Version = "2.8.0";
+        public const string Version = "2.8.4";
         public const string GameExe = "game_scarlett_master.exe";
         const string Title = "7952987A";
 
@@ -649,13 +649,34 @@ namespace Cryonix
             ini.Save(ConfigFile);
         }
 
+        /// GTX 16 : le moteur sait rendre le contraste et les couleurs de la console.
+        bool LooksConsole { get { return SoftRt && In90 && Knows(Exe090, "LARP_CONSOLE_LOOK"); } }
+        /// Profil Equilibre : 20 images reelles, 40 affichees, regulieres plutot que de 15 a 26.
+        bool Steady { get { return LooksConsole && FrameGen && ProfileId == "equilibre"; } }
+
+        void SetConsole(Ini ini)
+        {
+            ini.Set("picture", "console_look", "100%");
+            if (Steady) ini.Set("picture", "frame_rate", "20"); else ini.Remove("frame_rate");
+        }
+
         /// Ecrit le profil dans les reglages du jeu, seulement quand il a change : ce qui est
         /// modifie en jeu avec F10 reste donc en place d'un lancement a l'autre.
         public void ApplyProfile()
         {
-            string want = ProfileId + (SoftRt ? "+gtx16" : "") + (Rtx ? (InInt8 ? "+rtx8b" : "+rtxb") : "") + (FrameGen ? "+fg" : "");
+            string want = ProfileId + (SoftRt ? "+gtx16" : "") + (Rtx ? (InInt8 ? "+rtx8b" : "+rtxb") : "") + (FrameGen ? "+fg" : ""), old = want;
+            if (LooksConsole) want += "+console";
             if (want == applied && File.Exists(SettingsFile)) return;
             Ini ini = Ini.Load(SettingsFile);
+            if (old == applied && File.Exists(SettingsFile))
+            {
+                // Le profil est deja la : seul le rendu console s'ajoute, les choix faits avec F10 restent.
+                SetConsole(ini);
+                ini.Save(SettingsFile);
+                applied = want;
+                Save();
+                return;
+            }
             if (SoftRt)
             {
                 for (int i = 0; i < Common.GetLength(0); i++) ini.Set(Common[i, 0], Common[i, 1], Common[i, 2]);
@@ -676,6 +697,7 @@ namespace Cryonix
                 ini.Set("picture", "frame_generator", InInt8 || arch == "ada" || arch == "blackwell" ? "dlss" : "fsr");
             }
             ini.Set("picture", "frame_generation", FrameGen ? "2x" : "off");
+            if (LooksConsole) SetConsole(ini); else if (applied.EndsWith("+console")) ini.Remove("frame_rate");
             ini.Save(SettingsFile);
             applied = want;
             Save();
@@ -867,9 +889,15 @@ namespace Cryonix
             }
             env["LARP_PERF_OVERLAY"] = !ShowFps ? "0" : dressed ? "mini" : "1";
             if (Ultimate || VicePack) env["LARP_OWNED"] = (Ultimate ? "9PN4LLBR8RCH" : "") + (Ultimate && VicePack ? "," : "") + (VicePack ? "9PLVSSH8849X" : "");
-            if (AutoDetail) env["LARP_DYN_LOD"] = Rtx ? Find(ProfileId).RtxDynLod : Find(ProfileId).DynLod;
+            if (AutoDetail) env["LARP_DYN_LOD"] = Rtx ? Find(ProfileId).RtxDynLod : Steady ? "18,19.5,0.5,0.85" : Find(ProfileId).DynLod;
             if (KeepWorld && In90 && Knows(Exe090, "LARP_KEEP_WORLD_BUDGETS")) env["LARP_KEEP_WORLD_BUDGETS"] = "1";
             if (Loader3) env["LARP_DSTORAGE_TOPOLOGY_V2"] = "1";
+            // Sans ray tracing, la poussiere des voitures ressort en points blancs : le moteur la laisse de cote.
+            if (SoftRt && In90 && Knows(Exe090, "LARP_CLEAN_CARS")) env["LARP_CLEAN_CARS"] = "1";
+            // Cryonix-mesure.exe : le moteur note dans le journal ce que chaque etape coute a la carte.
+            if (Path.GetFileName(Application.ExecutablePath).IndexOf("mesure", StringComparison.OrdinalIgnoreCase) >= 0) env["LARP_CARD_TIMES"] = "1";
+            // Cryonix-mesure-envois.exe : la meme mesure, les envois a la carte passant dans la file du dessin.
+            if (Path.GetFileName(Application.ExecutablePath).IndexOf("mesure-envois", StringComparison.OrdinalIgnoreCase) >= 0) env["LARP_PRELUDE_UPLOADS"] = "all";
             return info;
         }
 
@@ -1734,6 +1762,8 @@ namespace Cryonix
         Process child;
         StreamWriter log;
         Meter meter;
+        /// La mesure en cours, du telechargement au dernier trajet.
+        Bench bench;
         readonly object logLock = new object();
         double ramFree;
 
@@ -1801,7 +1831,7 @@ namespace Cryonix
         void Later(Action what) { try { if (IsHandleCreated) BeginInvoke(what); } catch (InvalidOperationException) { } }
 
         bool Awake { get { return Visible && WindowState != FormWindowState.Minimized; } }
-        bool Busy { get { return child != null; } }
+        bool Busy { get { return child != null || bench != null; } }
 
         // ------------------------------------------------- mises a jour de Cryonix
 
@@ -1849,7 +1879,7 @@ namespace Cryonix
             catch (Exception) { }
             Close();
         }
-        bool Playing { get { return child != null && !preparing && !building; } }
+        bool Playing { get { return child != null && !preparing && !building && bench == null; } }
         bool Ready { get { return engine.GameFound && File.Exists(engine.Exe); } }
 
         void Say(string text, bool warning)
@@ -2207,6 +2237,7 @@ namespace Cryonix
             }
             try
             {
+                Bench.Clean(engine.Root);
                 engine.ImportVodka(Engine.VodkaData);
                 engine.ApplyProfile();
                 engine.UseEngine();
@@ -2265,6 +2296,50 @@ namespace Cryonix
             RefreshStatus();
         }
 
+        void Measure()
+        {
+            if (Busy) return;
+            notice = null;
+            if (EngineRuns()) { notice = T.S("Ferme le jeu avant la mesure.", "Close the game before the benchmark."); RefreshStatus(); return; }
+            var mine = new Bench(engine);
+            if (MessageBox.Show(this, string.Format(T.S("Le jeu va se lancer {0} fois et rouler tout seul, pendant environ {1} minutes. Ne touche pas au PC et ferme les autres programmes.\n\nLa première fois, Cryonix télécharge VIrage 0.7.3 (7 Mo) sur GitHub. Tes sauvegardes ne sont pas utilisées.\n\nCommencer ?",
+                "The game will start {0} times and drive by itself, for about {1} minutes. Leave the PC alone and close other programs.\n\nThe first time, Cryonix downloads VIrage 0.7.3 (7 MB) from GitHub. Your saves are not used.\n\nStart?"), mine.Steps, mine.Steps * 6),
+                "Cryonix", MessageBoxButtons.YesNo, MessageBoxIcon.Information) != DialogResult.Yes) return;
+            page = "play";
+            bench = mine;
+            Say(T.S("Préparation de la mesure.", "Getting the benchmark ready."), false);
+            ThreadPool.QueueUserWorkItem(delegate
+            {
+                string why = "";
+                try { engine.CopySaves(); mine.Prepare(); } catch (Exception x) { why = x.Message; }
+                Later(delegate { if (closing) Close(); else if (stopping || why.Length > 0) Measured(why); else Lap(); });
+            });
+            Invalidate();
+        }
+
+        void Lap()
+        {
+            try
+            {
+                Run(bench.Command(), Path.Combine(engine.Root, "logs", "mesure.log"), "Cryonix " + Engine.Version + " | mesure " + bench.Step);
+                Say(T.S("Trajet ", "Run ") + bench.Step + T.S(" sur ", " of ") + bench.Steps + T.S(". Ne touche pas au PC.", ". Leave the PC alone."), false);
+                WindowState = FormWindowState.Minimized;
+            }
+            catch (Exception x) { child = null; CloseLog(); Measured(x.Message); }
+        }
+
+        void Measured(string why)
+        {
+            notice = stopping ? T.S("Mesure arrêtée.", "Benchmark stopped.") : why.Length > 0 ? T.S("Mesure impossible : ", "Benchmark failed: ") + why : bench.Says();
+            Sound.Play(why.Length > 0 || stopping ? "souci" : "pret");
+            bench = null;
+            stopping = false;
+            status = "";
+            WindowState = FormWindowState.Normal;
+            RefreshStatus();
+            Invalidate();
+        }
+
         void Build()
         {
             if (Busy) return;
@@ -2295,6 +2370,7 @@ namespace Cryonix
                     Later(delegate { buildLine = t.Length > 90 ? t.Substring(0, 90) : t; Invalidate(); });
                 return;
             }
+            if (bench != null) return;
             if (!preparing) { try { meter.Feed(line); } catch (Exception x) { Oops(x); } return; }
             if (line.StartsWith("prepared     0/0", StringComparison.Ordinal)) nothing = true;
             Match m = Progress.Match(line);
@@ -2317,6 +2393,14 @@ namespace Cryonix
             bool asked = stopping, prepared = preparing, built = building;
             stopping = preparing = building = false;
             CloseLog();
+            if (bench != null)
+            {
+                stopping = asked;
+                if (closing) { Close(); return; }
+                try { if (!asked) bench.Done(code); } catch (Exception x) { bench.Problem = x.Message; }
+                if (!asked && bench.More) Lap(); else Measured(bench.Problem);
+                return;
+            }
             if (!prepared && !built)
             {
                 try { Session s = meter.Done(); if (s != null) { history.Add(s); history.Keep(s, meter.Curve()); } } catch (Exception x) { Oops(x); }
@@ -2364,7 +2448,13 @@ namespace Cryonix
             if (!Busy) return;
             stopping = true;
             Invalidate();
-            try { child.Kill(); } catch (Exception) { }
+            try
+            {
+                // La mesure a lance le jeu elle-meme : il s'arrete avec elle.
+                if (bench != null && child != null) using (Process p = Process.Start(new ProcessStartInfo("taskkill", "/T /F /PID " + child.Id) { UseShellExecute = false, CreateNoWindow = true })) p.WaitForExit(10000);
+                else if (child != null) child.Kill();
+            }
+            catch (Exception) { }
         }
 
         protected override void OnFormClosing(FormClosingEventArgs e)
@@ -2494,6 +2584,7 @@ namespace Cryonix
             {
                 Is(Pc.IsGtx16("NVIDIA GeForce GTX 1660") && Pc.IsGtx16("NVIDIA GeForce GTX 1650 SUPER") && Pc.IsGtx16("NVIDIA GeForce GTX 1660 Ti"), "reconnait les GTX 16");
                 Is(!Pc.IsGtx16("NVIDIA GeForce RTX 3060 Ti") && !Pc.IsGtx16("NVIDIA GeForce GTX 1060 6GB") && !Pc.IsGtx16(null), "ignore les autres cartes");
+                Is(Bench.Fps("{\"fps_mean\": 30.0, \"fps_mean_of_passes\": 21.37}") == 21.37 && Bench.Fps("{}") == 0, "lit le resultat de la mesure");
                 Is(Engine.Quote(@"G:\") == "\"G:\\\\\"" && Engine.Quote(@"G:\mon jeu") == "\"G:\\mon jeu\"", "chemins entre guillemets");
 
                 string game = Path.Combine(root, "jeu");
@@ -2528,6 +2619,8 @@ namespace Cryonix
                 var run = again.Command(false);
                 Is(run.EnvironmentVariables["LARP_SOFT_RT"] == "1" && run.EnvironmentVariables["LARP_DYN_LOD"] == "24,28,0.5,0.7", "variables du jeu");
                 Is(!run.EnvironmentVariables.ContainsKey("LARP_LEFTOVER"), "efface les restes");
+                Is(run.EnvironmentVariables.ContainsKey("LARP_CARD_TIMES") == Application.ExecutablePath.Contains("Cryonix-mesure"), "mesure de la carte : seulement avec Cryonix-mesure.exe");
+                Is(run.EnvironmentVariables.ContainsKey("LARP_PRELUDE_UPLOADS") == Application.ExecutablePath.Contains("mesure-envois"), "envois dans la file du dessin : seulement avec Cryonix-mesure-envois.exe");
                 again.Card = "NVIDIA GeForce GTX 1660";
                 Is(again.Command(false).Arguments.EndsWith(" --execute --console series-s --stream-budget 1000 -- -skipToIIS"), "limite les textures sur GTX 1660");
                 again.ProfileId = "beau";
@@ -2826,6 +2919,27 @@ namespace Cryonix
                 File.WriteAllText(Path.Combine(app, "vodka-090.exe"), "LARP_KEEP_WORLD_BUDGETS et le reste");
                 Is(pick.Command(false).EnvironmentVariables["LARP_KEEP_WORLD_BUDGETS"] == "1" && !pick.Command(true).EnvironmentVariables.ContainsKey("LARP_KEEP_WORLD_BUDGETS"), "monde complet : dit au moteur");
                 pick.KeepWorld = false;
+                pick.Gtx16 = "on"; pick.FrameGen = true; pick.ProfileId = "equilibre";
+                File.WriteAllText(Path.Combine(app, "vodka-090.exe"), engine90);
+                pick.ApplyProfile();
+                Is(!File.ReadAllText(pick.SettingsFile).Contains("console_look") && pick.Command(false).EnvironmentVariables["LARP_DYN_LOD"] == "20,24,0.5,0.85", "rendu console : rien pour un moteur qui ne le connait pas");
+                File.WriteAllText(pick.SettingsFile, File.ReadAllText(pick.SettingsFile).Replace("crowd_density = 65%", "crowd_density = 10%"));
+                File.WriteAllText(Path.Combine(app, "vodka-090.exe"), "LARP_CONSOLE_LOOK et le reste");
+                pick.ApplyProfile();
+                string shown = File.ReadAllText(pick.SettingsFile);
+                Is(shown.Contains("console_look = 100%") && shown.Contains("frame_rate = 20") && shown.Contains("crowd_density = 10%"), "rendu console : ajoute sans toucher aux choix faits en jeu");
+                Is(pick.Command(false).EnvironmentVariables["LARP_DYN_LOD"] == "18,19.5,0.5,0.85", "details regles pour 20 images reelles");
+                Is(!pick.Command(false).EnvironmentVariables.ContainsKey("LARP_CLEAN_CARS"), "voitures propres : rien pour un moteur qui ne le connait pas");
+                File.WriteAllText(Path.Combine(app, "vodka-090.exe"), "LARP_CONSOLE_LOOK et LARP_CLEAN_CARS");
+                Is(pick.Command(false).EnvironmentVariables["LARP_CLEAN_CARS"] == "1" && !pick.Command(true).EnvironmentVariables.ContainsKey("LARP_CLEAN_CARS"), "voitures propres : dit au moteur");
+                File.WriteAllText(pick.SettingsFile, shown.Replace("console_look = 100%", "console_look = 50%"));
+                pick.ApplyProfile();
+                Is(File.ReadAllText(pick.SettingsFile).Contains("console_look = 50%"), "rendu console : garde le dosage choisi en jeu");
+                pick.ProfileId = "fluide"; pick.ApplyProfile();
+                Is(!File.ReadAllText(pick.SettingsFile).Contains("frame_rate") && File.ReadAllText(pick.SettingsFile).Contains("console_look = 100%"), "pas de limite a 20 sur Fluide");
+                pick.ProfileId = "equilibre"; pick.ApplyProfile(); pick.Trial90 = false; pick.ApplyProfile();
+                Is(!File.ReadAllText(pick.SettingsFile).Contains("frame_rate"), "la limite a 20 part avec le moteur");
+                pick.Trial90 = true;
                 File.WriteAllText(Path.Combine(app, "vodka-090.exe"), engine90);
                 pick.Trial90 = false; pick.UseEngine();
                 Is(says("vodka.exe") == "moteur 081" && pick.Cache.EndsWith("cache-081") && pick.Command(false).EnvironmentVariables["LARP_SHADER_REPLACE"].EndsWith("shader-replace"), "retour a la 0.8.1 en un clic");

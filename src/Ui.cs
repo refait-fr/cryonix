@@ -530,9 +530,9 @@ namespace Cryonix
 
         void Home(Graphics g)
         {
-            if (preparing || building)
+            if (preparing || building || bench != null)
             {
-                float low = Headline(g, building ? T.S("Moteur en cours", "Building engine") : T.S("Shaders en cours", "Building shaders"), Near - 2, 128, 520);
+                float low = Headline(g, bench != null ? T.S("Mesure en cours", "Benchmark running") : building ? T.S("Moteur en cours", "Building engine") : T.S("Shaders en cours", "Building shaders"), Near - 2, 128, 520);
                 Write(g, status, 18, false, Ink.Ice, Near, low + 14);
                 if (building && buildLine.Length > 0) Write(g, Cut(g, buildLine, Ink.Font(15, false), 460), 15, false, Ink.Muted, Near, low + 46);
                 return;
@@ -706,7 +706,7 @@ namespace Cryonix
             }
             float room = play.X - Near - 30;
             Write(g, Cut(g, now.About, Ink.Font(15, false), room), 15, false, Ink.Muted, Near, 656);
-            string line = preparing || building ? "" : status;
+            string line = preparing || building || bench != null ? "" : status;
             if (!Busy && heavy.Length > 0) line += (line.Length > 0 ? " " : "") + T.S("Encore ouverts : ", "Still open: ") + heavy;
             Write(g, Cut(g, line, Ink.Font(15, false), room), 15, false, warn ? Ink.Ember : Ink.Muted, Near, 680);
         }
@@ -878,6 +878,7 @@ namespace Cryonix
                 Small(g, "prepare", T.S("Préparer les shaders", "Prepare shaders"), new RectangleF(In, y + 22, 196, 40), delegate { page = "play"; Start(true); });
                 if (updateReady) Small(g, "update", T.S("Installer la nouvelle version", "Install the new version"), new RectangleF(In + 210, y + 22, 244, 40), delegate { page = "play"; Build(); });
                 else Write(g, T.S("Évite les saccades des premières minutes, mais c'est long.", "Avoids stutter in the first minutes, but takes a while."), 15, false, Ink.Faint, In + 212, y + 33);
+                if (engine.In90) Small(g, "bench", T.S("Mesurer le moteur", "Benchmark the engine"), new RectangleF(updater.CanUndo ? In + 274 : In, y + 74, 200, 40), Measure);
                 if (updater.CanUndo) Small(g, "undo", T.S("Revenir à Cryonix ", "Back to Cryonix ") + updater.UndoVersion, new RectangleF(In, y + 74, 260, 40), UndoUpdate);
             }
             else if (part == "game")
@@ -996,7 +997,9 @@ namespace Cryonix
             Para(g, T.S(
                 "Cryonix n'a pas écrit le moteur. Il repose sur le travail de ces projets libres :\n\n"
                 + "Vodka 0.7.5, 0.8.1 et 0.9.0, par skuza et ses contributeurs : le moteur, et le style de l'interface.\n"
-                + "AURA 1.0.3, par nogueiraaaabb : l'adaptation aux GTX 16.\n"
+                + "AURA 1.0.3 et 1.1.6, par nogueiraaaabb : l'adaptation aux GTX 16.\n"
+                + "Coroq 1.5.1 : l'ordre des lectures du jeu.\n"
+                + "VIrage 0.7.3, par Enzo Fournet et ses contributeurs : la mesure du moteur, téléchargée à part.\n"
                 + "PengVIn : l'idée du bilan du PC et du détail des sessions.\n"
                 + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2), larp-more-better, VIctory-GTX1060-ES et tous ceux cités dans leurs README.\n"
                 + "Sofia Sans, par Lettersoup : la police, sous licence SIL OFL 1.1.\n"
@@ -1005,7 +1008,9 @@ namespace Cryonix
                 + "Projet indépendant, sans lien avec l'éditeur du jeu.",
                 "Cryonix did not write the engine. It stands on these free projects:\n\n"
                 + "Vodka 0.7.5, 0.8.1 and 0.9.0, by skuza and contributors: the engine, and the look of the interface.\n"
-                + "AURA 1.0.3, by nogueiraaaabb: the GTX 16 adaptation.\n"
+                + "AURA 1.0.3 and 1.1.6, by nogueiraaaabb: the GTX 16 adaptation.\n"
+                + "Coroq 1.5.1: the order of the game's reads.\n"
+                + "VIrage 0.7.3, by Enzo Fournet and contributors: the engine benchmark, downloaded separately.\n"
                 + "PengVIn: the idea of the PC check and session details.\n"
                 + "VIctory (Marvisak), larp (larpcity), Larp-Fall (Fall3D2), larp-more-better, VIctory-GTX1060-ES and everyone named in their READMEs.\n"
                 + "Sofia Sans, by Lettersoup: the typeface, under the SIL OFL 1.1.\n"

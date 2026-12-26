@@ -16,8 +16,10 @@ Cryonix lit `manifest.txt` et `manifest.sig` de la dernière version publiée ic
 
 ## Crédits
 - Vodka, skuza et contributeurs : https://github.com/skuza-oss/vodka
-- AURA 1.0.3, nogueiraaaabb : https://github.com/nogueiraaaabb/aura
+- AURA 1.0.3 et 1.1.6, nogueiraaaabb : https://github.com/nogueiraaaabb/aura
 - larp-more-better v0.8.1 (générateur d'images MVFG) : https://github.com/larp-more-better/larp-more-better
+- Coroq 1.5.1 (ordre des lectures du jeu) : https://git.gtahub.st/InternalEXE/coroq
+- VIrage 0.7.3, Enzo Fournet et ses contributeurs (mesure du moteur, téléchargée à part) : https://github.com/VIrage-bench/VIrage
 - VIctory-GTX1060-ES, Lanza17 (mémoire du monde en conduisant) : https://github.com/Lanza17/VIctory-GTX1060-ES
 - PengVIn, VIctory (Marvisak), larp, Larp-Fall (Fall3D2) : voir le README du code source du moteur.
 - Polices : Sofia Sans (The Sofia Sans Project Authors), licence [SIL OFL 1.1](https://scripts.sil.org/OFL).

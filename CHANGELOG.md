@@ -3,6 +3,17 @@
 Chaque version commence par `## numéro : titre`. Le titre et le texte servent au nom et à la description
 de la version sur GitHub, et le titre s'affiche dans Cryonix quand la mise à jour est proposée.
 
+## 2.8.4 : Chargement plus rapide et images ×2 plus propres
+
+- Le décor charge plus vite quand tu roules vite : plus de lectures en même temps, et dans l'ordre demandé par le jeu.
+- Générateur ×2 léger : l'ombre sous la voiture ne bave plus sur la route et les câbles restent entiers.
+- Menus et carte jusqu'à 60 FPS quand Cryonix limite les FPS du jeu.
+- Nouveau bouton Mesurer le moteur (Réglages > Moteur), avec VIrage 0.7.3. Il se télécharge seulement si tu l'utilises.
+- GTX 16 seulement : couleurs proches de la console, voitures sans saleté exagérée et calculs de ray tracing inutiles retirés.
+- Nouveau moteur : au premier lancement, une partie des shaders peut être refaite. L'ancien moteur est gardé pour revenir en arrière.
+
+Merci à Vodka, AURA, larp-more-better, Coroq et VIrage, dont ces changements reprennent des idées ou du code (GPL-3.0).
+
 ## 2.8.0 : Choix de la sauvegarde et nouvelle interface
 
 - Nouvelle page Sauvegardes : choisis la partie que le jeu utilise parmi celle de Vodka, les copies de Cryonix ou un dossier à toi.
